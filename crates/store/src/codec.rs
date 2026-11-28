@@ -7,12 +7,14 @@ use types::{Account, Did, Job, LabelJob, LabelRecord};
 use crate::{BackfillProgress, EnrichmentRow, Error};
 
 pub(crate) trait Stored: Serialize + DeserializeOwned {
-    // Always add new fields to the end of the list to avoid conflicts.
-    // Old rows that don't have the new field will read the "empty" version
-    // of it, so always use `Option` or something like a number where
-    // you're ok with it being 0 on an old row.
-    const FIELDS_ADDED: &'static [usize] = &[];
-    const VERSION: u8 = Self::FIELDS_ADDED.len() as u8 + 1;
+    const VERSION: u8 = 1;
+
+    /// To handle additive changes each version change is associated
+    /// with the count of new fields added, so they can be automatically
+    /// padded when reading olds rows.
+    fn number_of_fields_added_since(_version: u8) -> Option<usize> {
+        None
+    }
 }
 
 impl Stored for Account {}
@@ -32,17 +34,13 @@ pub(crate) fn decode<T: Stored>(bytes: &[u8]) -> Result<T, Error> {
     let (&version, row) = bytes
         .split_first()
         .ok_or(postcard::Error::DeserializeUnexpectedEnd)?;
-    let added = usize::from(version)
-        .checked_sub(1)
-        .and_then(|versions| T::FIELDS_ADDED.get(versions..))
-        .ok_or(Error::UnsupportedVersion {
-            kind: type_name::<T>(),
-            version,
-        })?;
-    let missing: usize = added.iter().sum();
-    if missing == 0 {
+    if version == T::VERSION {
         return Ok(postcard::from_bytes(row)?);
     }
+    let missing = T::number_of_fields_added_since(version).ok_or(Error::UnsupportedVersion {
+        kind: type_name::<T>(),
+        version,
+    })?;
     let padded = [row, &vec![0; missing]].concat();
     Ok(postcard::from_bytes(&padded)?)
 }
@@ -68,7 +66,14 @@ mod tests {
     impl Stored for Before {}
 
     impl Stored for After {
-        const FIELDS_ADDED: &'static [usize] = &[2];
+        const VERSION: u8 = 2;
+
+        fn number_of_fields_added_since(version: u8) -> Option<usize> {
+            match version {
+                1 => Some(2),
+                _ => None,
+            }
+        }
     }
 
     #[test]

@@ -447,6 +447,7 @@ async fn change_followers(
         return StatusCode::NOT_FOUND;
     };
     account.followers = change.followers;
+    world.emit_identity(&change.did);
     StatusCode::OK
 }
 

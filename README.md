@@ -2,7 +2,13 @@
 
 tern is a single binary atproto account typeahead service.
 
-[cove.town](https://cove.town) has a live production instance, try it out: `curl https://typeahead.cove.town/xrpc/town.cove.actor.searchActorsTypeahead?q=alice&limit=6`. You can also play around with it live at [https://typeahead.cove.town](https://typeahead.cove.town) and see the latest statistics from the running service. It's hosted in Finland and it has bunny.net sitting in front of it. It already powers [shelf.cafe](https://shelf.cafe) and [annot.at](https://annot.at).
+[cove.town](https://cove.town) has a live production instance, try it out:
+
+```bash
+curl https://typeahead.cove.town/xrpc/town.cove.actor.searchActorsTypeahead?q=alice&limit=6
+```
+
+You can also play around with it live at [https://typeahead.cove.town](https://typeahead.cove.town) and see the latest statistics from the running service. It's hosted in Finland and it has bunny.net sitting in front of it. It already powers [shelf.cafe](https://shelf.cafe) and [annot.at](https://annot.at).
 
 This is not the first atproto typeahead, and I used [waow.tech](https://typeahead.waow.tech/) and of course Bluesky's typeahead as inspiration.
 
@@ -37,7 +43,10 @@ Example response
       "displayName": "hayleigh",
       "avatar": "https://cdn.bsky.app/img/avatar/plain/did:plc:j67yqsbcjczp73i3b73ei2kj/bafkreighzctmijy5hm5f7o6ghauu6cko5bbjzs75vm24islnz2qm7cwfnu",
       "labels": [],
-      "createdAt": "2023-04-25T13:42:13.109Z"
+      "createdAt": "2023-04-25T13:42:13.109Z",
+      "verification": {
+        ...
+      }
     }
   ]
 }
@@ -95,11 +104,13 @@ bonus = 650   if the first part of the handle equals the query
         0     otherwise
 ```
 
+Tern is also able to subscribe to labelers, defaulting to the Bluesky moderation labeler as it has the most complete records. More labelers can be configured. Adding a labeler is safe, tern will walk through the labeler's history and ingest every single label. Removing a labeler leaves the records in place, and since it's no longer subscribing to it, changes to labels will not be reflected. The labeler ingestion has its own job queue lane and labels are written directly into the store without triggering refresh. Ingesting all of Bluesky Moderation's labels takes about 4h, running on a live tern instance.
+
 ## Independence from Bluesky
 
 Bluesky provides great infrastructure and is the easiest to use source of data for a service like tern, but it is ultimately designed for the needs of Bluesky. One way in which this plays out is that an account banned by Bluesky, but that lives on an independent PDS, stops being returned by the Bluesky AppView. Relying on that data would be at odds with the goals of the decentralized protocol. A Bluesky ban should not be a global ban for that account.
 
-Instead tern treats Bluesky's labels as just that, labels, and resolves identities and profiles through Slingshot, fetching the data directly from the user's PDS. tern returns the accounts and the labels, and it is up to each client to decide which labelers and labels to apply, and whether to hide any accounts.
+Instead tern treats Bluesky's AppView and labels as just that, labels, and resolves identities and profiles through Slingshot, fetching the data directly from the user's PDS. tern returns the accounts and the labels, and it is up to each client to decide which labelers and labels to apply, and whether to hide any accounts.
 
 ## Development
 

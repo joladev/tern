@@ -7,9 +7,10 @@ use types::{Account, Did, Job, LabelJob, LabelRecord};
 use crate::{BackfillProgress, EnrichmentRow, Error};
 
 pub(crate) trait Stored: Serialize + DeserializeOwned {
-    // To add a field: put it last and make it an Option, a bool, a string, a list or a number.
-    // Then add an entry to this list saying how many fields you added. Old rows don't have the
-    // new field, so it's read as None, false, empty or 0.
+    // Always add new fields to the end of the list to avoid conflicts.
+    // Old rows that don't have the new field will read the "empty" version
+    // of it, so always use `Option` or something like a number where
+    // you're ok with it being 0 on an old row.
     const FIELDS_ADDED: &'static [usize] = &[];
     const VERSION: u8 = Self::FIELDS_ADDED.len() as u8 + 1;
 }

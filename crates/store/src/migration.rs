@@ -119,7 +119,7 @@ fn versioned_position(key: &[u8], row: &[u8]) -> Result<Vec<u8>, Error> {
 
 #[cfg(test)]
 mod tests {
-    use types::{Enrichment, Facts, Handle};
+    use types::{AppviewVerification, Enrichment, Facts, Handle, Profile};
 
     use super::*;
 
@@ -132,6 +132,16 @@ mod tests {
             handle: Handle::try_from(handle.to_owned()).ok(),
             ..Account::default()
         }
+    }
+    fn old_account(handle: &str) -> Vec<u8> {
+        let handle = Handle::try_from(handle.to_owned()).ok();
+        let account = (
+            handle,
+            Profile::default(),
+            true,
+            None::<AppviewVerification>,
+        );
+        unversioned(&account)
     }
 
     fn unversioned<T: serde::Serialize>(value: &T) -> Vec<u8> {
@@ -165,11 +175,7 @@ mod tests {
             records: Vec::new(),
         };
         let rows = [
-            (
-                &store.accounts,
-                "did:plc:alice",
-                unversioned(&account("alice.test")),
-            ),
+            (&store.accounts, "did:plc:alice", old_account("alice.test")),
             (&store.enrichment, "did:plc:alice", unversioned(&enrichment)),
             (
                 &store.labels,
@@ -182,7 +188,8 @@ mod tests {
         for (keyspace, key, row) in rows {
             keyspace.insert(key, row).unwrap();
         }
-        store.queue.insert([0; 9], unversioned(&job)).unwrap();
+        let old_job = unversioned(&(&alice, Facts::default()));
+        store.queue.insert([0; 9], old_job).unwrap();
         let feed_key = [2, 0, 0, 0, 0, 0, 0, 0, 1];
         store
             .queue
@@ -214,7 +221,7 @@ mod tests {
             .meta
             .insert("upgrade:accounts", "did:plc:alice")
             .unwrap();
-        let old_bob = unversioned(&account("bob.test"));
+        let old_bob = old_account("bob.test");
         store.accounts.insert("did:plc:bob", old_bob).unwrap();
         store.persist().unwrap();
         drop(store);

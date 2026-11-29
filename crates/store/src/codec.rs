@@ -9,10 +9,7 @@ use crate::{BackfillProgress, EnrichmentRow, Error};
 pub(crate) trait Stored: Serialize + DeserializeOwned {
     const VERSION: u8 = 1;
 
-    /// To handle additive changes each version change is associated
-    /// with the count of new fields added, so they can be automatically
-    /// padded when reading olds rows.
-    fn number_of_fields_added_since(_version: u8) -> Option<usize> {
+    fn from_version(_version: u8, _row: &[u8]) -> Option<Result<Self, Error>> {
         None
     }
 }
@@ -20,9 +17,9 @@ pub(crate) trait Stored: Serialize + DeserializeOwned {
 impl Stored for Account {
     const VERSION: u8 = 2;
 
-    fn number_of_fields_added_since(version: u8) -> Option<usize> {
+    fn from_version(version: u8, row: &[u8]) -> Option<Result<Account, Error>> {
         match version {
-            1 => Some(2),
+            1 => Some(add_fields(row, 2)),
             _ => None,
         }
     }
@@ -46,11 +43,14 @@ pub(crate) fn decode<T: Stored>(bytes: &[u8]) -> Result<T, Error> {
     if version == T::VERSION {
         return Ok(postcard::from_bytes(row)?);
     }
-    let missing = T::number_of_fields_added_since(version).ok_or(Error::UnsupportedVersion {
+    T::from_version(version, row).ok_or(Error::UnsupportedVersion {
         kind: type_name::<T>(),
         version,
-    })?;
-    let padded = [row, &vec![0; missing]].concat();
+    })?
+}
+
+fn add_fields<T: Stored>(row: &[u8], count: usize) -> Result<T, Error> {
+    let padded = [row, &vec![0; count]].concat();
     Ok(postcard::from_bytes(&padded)?)
 }
 
@@ -78,9 +78,9 @@ mod tests {
     impl Stored for After {
         const VERSION: u8 = 2;
 
-        fn number_of_fields_added_since(version: u8) -> Option<usize> {
+        fn from_version(version: u8, row: &[u8]) -> Option<Result<After, Error>> {
             match version {
-                1 => Some(2),
+                1 => Some(add_fields(row, 2)),
                 _ => None,
             }
         }

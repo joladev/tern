@@ -119,7 +119,7 @@ fn versioned_position(key: &[u8], row: &[u8]) -> Result<Vec<u8>, Error> {
 
 #[cfg(test)]
 mod tests {
-    use types::{AppviewVerification, Enrichment, Facts, Handle, Profile};
+    use types::{AppviewVerification, Enrichment, Facts, Handle, JobKind, Profile};
 
     use super::*;
 
@@ -168,7 +168,7 @@ mod tests {
         };
         let job = Job {
             did: alice.clone(),
-            seen: Facts::default(),
+            kind: JobKind::Refresh,
         };
         let label_job = LabelJob {
             did: alice.clone(),

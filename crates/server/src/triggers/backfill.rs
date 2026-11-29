@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use store::{BackfillProgress, Lane, Position, Store};
 use tokio::time::sleep;
-use types::{Did, Facts, Job};
+use types::{Did, Job, JobKind};
 
 use super::room_in_the_background_lane;
 
@@ -77,8 +77,8 @@ impl Backfill {
         let mut jobs = Vec::new();
         for did in dids {
             if !self.store.has_account(&did)? {
-                let seen = Facts::default();
-                jobs.push(Job { did, seen });
+                let kind = JobKind::Refresh;
+                jobs.push(Job { did, kind });
             }
         }
         Ok(jobs)

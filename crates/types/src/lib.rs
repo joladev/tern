@@ -437,10 +437,34 @@ impl Facts {
     }
 }
 
+impl From<JobKind> for Facts {
+    fn from(kind: JobKind) -> Facts {
+        match kind {
+            JobKind::Refresh => Facts::default(),
+            JobKind::ProfileUpdate(profile) => Facts {
+                profile: Some(profile),
+                ..Facts::default()
+            },
+            JobKind::AccountUpdate(status) => Facts {
+                status: Some(status),
+                ..Facts::default()
+            },
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Job {
     pub did: Did,
-    pub seen: Facts,
+    pub kind: JobKind,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize, Default)]
+pub enum JobKind {
+    #[default]
+    Refresh,
+    ProfileUpdate(Profile),
+    AccountUpdate(Status),
 }
 
 #[derive(Debug, Default, PartialEq)]

@@ -244,7 +244,7 @@ fn sequence(key: &Key) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use types::{Did, Facts};
+    use types::{Did, JobKind};
 
     use super::*;
 
@@ -257,7 +257,7 @@ mod tests {
     fn job(name: &str) -> Job {
         Job {
             did: Did::try_from(format!("did:plc:{name}")).unwrap(),
-            seen: Facts::default(),
+            kind: JobKind::Refresh,
         }
     }
 

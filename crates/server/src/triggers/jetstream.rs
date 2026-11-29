@@ -3,7 +3,7 @@ use std::sync::Arc;
 use jetstream::{Event, EventKind, Subscription};
 use jiff::Timestamp;
 use store::{Lane, Position, Store};
-use types::{Facts, Job, Status};
+use types::{Job, JobKind, Status};
 
 pub struct Jetstream {
     pub subscription: Subscription,
@@ -21,23 +21,21 @@ impl Jetstream {
             let position = Position::Jetstream(event.seq);
             let job = Job {
                 did: event.did,
-                seen: seen(event.kind),
+                kind: seen(event.kind),
             };
             self.store.enqueue(Lane::Live, vec![job], Some(position))?;
         }
     }
 }
 
-fn seen(kind: EventKind) -> Facts {
-    let mut facts = Facts::default();
+fn seen(kind: EventKind) -> JobKind {
     match kind {
-        EventKind::Identity => {}
-        EventKind::Profile(profile) => facts.profile = Some(profile),
-        EventKind::Status { active: true } => facts.status = Some(Status::Active),
-        EventKind::Status { active: false } => facts.status = Some(Status::Inactive),
-        EventKind::Deleted => facts.status = Some(Status::Deleted),
+        EventKind::Identity => JobKind::Refresh,
+        EventKind::Profile(profile) => JobKind::ProfileUpdate(profile),
+        EventKind::Status { active: true } => JobKind::AccountUpdate(Status::Active),
+        EventKind::Status { active: false } => JobKind::AccountUpdate(Status::Inactive),
+        EventKind::Deleted => JobKind::AccountUpdate(Status::Deleted),
     }
-    facts
 }
 
 fn record_event(event: &Event) {
@@ -68,15 +66,18 @@ mod tests {
             ..Profile::default()
         };
 
-        assert_eq!(seen(EventKind::Identity), Facts::default());
+        assert_eq!(seen(EventKind::Identity), JobKind::Refresh);
         assert_eq!(
-            seen(EventKind::Profile(profile.clone())).profile,
-            Some(profile)
+            seen(EventKind::Profile(profile.clone())),
+            JobKind::ProfileUpdate(profile)
         );
         assert_eq!(
-            seen(EventKind::Status { active: false }).status,
-            Some(Status::Inactive)
+            seen(EventKind::Status { active: false }),
+            JobKind::AccountUpdate(Status::Inactive)
         );
-        assert_eq!(seen(EventKind::Deleted).status, Some(Status::Deleted));
+        assert_eq!(
+            seen(EventKind::Deleted),
+            JobKind::AccountUpdate(Status::Deleted)
+        );
     }
 }

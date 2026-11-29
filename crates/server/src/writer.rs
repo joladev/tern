@@ -131,12 +131,12 @@ impl Writer {
     fn apply_round(&mut self, round: Round) -> anyhow::Result<()> {
         for mut queued in round.jobs {
             let did = &queued.job.did;
-            let seen = std::mem::take(&mut queued.job.seen);
+            let kind = std::mem::take(&mut queued.job.kind);
             let fetched = round
                 .fetched
                 .iter()
                 .filter_map(|fetched| fetched.facts.get(did).cloned());
-            let facts = fetched.fold(seen, Facts::or);
+            let facts = fetched.fold(kind.into(), Facts::or);
             self.apply_facts(did, facts)?;
             self.finished.push(queued);
         }
@@ -283,7 +283,7 @@ fn now() -> i64 {
 mod tests {
     use store::Lane;
     use types::{
-        AppviewVerification, Datetime, Handle, Job, MiniDoc, PdsUrl, Profile, SelfLabels,
+        AppviewVerification, Datetime, Handle, Job, JobKind, MiniDoc, PdsUrl, Profile, SelfLabels,
         SigningKey, VerificationState,
     };
 
@@ -328,11 +328,8 @@ mod tests {
         }
     }
 
-    fn status(status: Status) -> Facts {
-        Facts {
-            status: Some(status),
-            ..Facts::default()
-        }
+    fn status(status: Status) -> JobKind {
+        JobKind::AccountUpdate(status)
     }
 
     fn followers(followers: u64) -> Facts {
@@ -411,10 +408,10 @@ mod tests {
     }
 
     impl Fixture {
-        fn refresh(&mut self, name: &str, seen: Facts, fetched: Vec<Fetched>) {
+        fn refresh(&mut self, name: &str, kind: JobKind, fetched: Vec<Fetched>) {
             let job = Job {
                 did: did(name),
-                seen,
+                kind,
             };
             self.store.enqueue(Lane::Live, vec![job], None).unwrap();
             self.round(fetched);
@@ -445,12 +442,12 @@ mod tests {
             row.map_or(0, |row| row.fetched_at)
         }
 
-        fn fetched(&mut self, name: &str, facts: Facts) {
-            self.refresh(name, Facts::default(), vec![answer(name, facts)]);
+        fn update(&mut self, name: &str, facts: Facts) {
+            self.refresh(name, JobKind::Refresh, vec![answer(name, facts)]);
         }
 
-        fn seen(&mut self, name: &str, facts: Facts) {
-            self.refresh(name, facts, Vec::new());
+        fn run_job(&mut self, name: &str, kind: JobKind) {
+            self.refresh(name, kind, Vec::new());
         }
 
         fn found(&self, query: &str) -> Vec<String> {
@@ -466,7 +463,7 @@ mod tests {
     fn refreshed_account_includes_pds_and_signing_key() {
         let mut fixture = fixture();
 
-        fixture.fetched("a", mini_doc("alice"));
+        fixture.update("a", mini_doc("alice"));
 
         let account = fixture.store.account(&did("a")).unwrap().unwrap();
         assert!(account.pds_url.is_some());
@@ -477,7 +474,7 @@ mod tests {
     fn accounts_with_handles_can_be_searched() {
         let mut fixture = fixture();
 
-        fixture.fetched("a", mini_doc("alice"));
+        fixture.update("a", mini_doc("alice"));
 
         assert_eq!(fixture.found("ali"), ["alice.test"]);
     }
@@ -486,7 +483,7 @@ mod tests {
     fn accounts_without_handles_are_stored_but_not_searchable() {
         let mut fixture = fixture();
 
-        fixture.fetched("a", named("Alice"));
+        fixture.update("a", named("Alice"));
 
         assert!(fixture.store.account(&did("a")).unwrap().is_some());
         assert!(fixture.found("ali").is_empty());
@@ -495,9 +492,9 @@ mod tests {
     #[test]
     fn clear_handle_when_unset() {
         let mut fixture = fixture();
-        let fetched = mini_doc("alice").or(named("Old Name"));
 
-        fixture.refresh("a", no_handle(), vec![answer("a", fetched)]);
+        fixture.update("a", mini_doc("alice"));
+        fixture.update("a", no_handle());
 
         assert!(fixture.found("ali").is_empty());
     }
@@ -505,9 +502,18 @@ mod tests {
     #[test]
     fn data_in_event_override_sources() {
         let mut fixture = fixture();
+
+        let profile = Profile {
+            display_name: Some("New Name".to_owned()),
+            ..Profile::default()
+        };
         let fetched = mini_doc("alice").or(named("Old Name"));
 
-        fixture.refresh("a", named("New Name"), vec![answer("a", fetched)]);
+        fixture.refresh(
+            "a",
+            JobKind::ProfileUpdate(profile),
+            vec![answer("a", fetched)],
+        );
 
         let found = fixture.reader.search("ali", 1).unwrap();
         assert_eq!(found[0].display_name.as_deref(), Some("New Name"));
@@ -516,22 +522,22 @@ mod tests {
     #[test]
     fn deactivating_hides_an_account_and_reactivating_restores_it() {
         let mut fixture = fixture();
-        fixture.fetched("a", mini_doc("alice"));
+        fixture.update("a", mini_doc("alice"));
 
-        fixture.seen("a", status(Status::Inactive));
+        fixture.run_job("a", status(Status::Inactive));
         assert!(fixture.found("ali").is_empty());
 
-        fixture.seen("a", status(Status::Active));
+        fixture.run_job("a", status(Status::Active));
         assert_eq!(fixture.found("ali"), ["alice.test"]);
     }
 
     #[test]
     fn a_deleted_account_is_blanked_and_a_later_job_does_not_bring_it_back() {
         let mut fixture = fixture();
-        fixture.fetched("a", mini_doc("alice"));
+        fixture.update("a", mini_doc("alice"));
 
-        fixture.seen("a", status(Status::Deleted));
-        fixture.fetched("a", mini_doc("alice"));
+        fixture.run_job("a", status(Status::Deleted));
+        fixture.update("a", mini_doc("alice"));
 
         let account = fixture.store.account(&did("a")).unwrap().unwrap();
         assert_eq!(account.handle, None);
@@ -541,10 +547,10 @@ mod tests {
     #[test]
     fn more_followers_rank_an_account_higher() {
         let mut fixture = fixture();
-        fixture.fetched("a", mini_doc("alice"));
-        fixture.fetched("b", mini_doc("alicia"));
+        fixture.update("a", mini_doc("alice"));
+        fixture.update("b", mini_doc("alicia"));
 
-        fixture.fetched("b", followers(500));
+        fixture.update("b", followers(500));
 
         assert_eq!(fixture.found("ali"), ["alicia.test", "alice.test"]);
     }
@@ -553,7 +559,7 @@ mod tests {
     fn replaying_the_same_job_gives_the_same_result() {
         let mut fixture = fixture();
         for _ in 0..2 {
-            fixture.fetched("a", mini_doc("alice").or(followers(5)));
+            fixture.update("a", mini_doc("alice").or(followers(5)));
         }
 
         assert_eq!(fixture.found("ali"), ["alice.test"]);
@@ -563,7 +569,7 @@ mod tests {
     fn a_job_leaves_the_queue_once_processing_finished() {
         let mut fixture = fixture();
 
-        fixture.fetched("a", mini_doc("alice"));
+        fixture.update("a", mini_doc("alice"));
 
         assert_eq!(fixture.store.queue_depth(Lane::Live), 0);
         assert!(fixture.refreshed_at("a") > 0);
@@ -574,7 +580,7 @@ mod tests {
         let mut fixture = fixture();
         let fetched = vec![answer("a", mini_doc("alice")), failure("a")];
 
-        fixture.refresh("a", named("Alice"), fetched);
+        fixture.refresh("a", JobKind::Refresh, fetched);
 
         assert_eq!(fixture.found("ali"), ["alice.test"]);
         assert_eq!(fixture.store.queue_depth(Lane::Live), 0);
@@ -584,7 +590,7 @@ mod tests {
     #[test]
     fn rebuild_restores_the_index_from_the_store() {
         let mut fixture = fixture();
-        fixture.fetched("a", mini_doc("alice"));
+        fixture.update("a", mini_doc("alice"));
 
         let reader = fixture.reader.clone();
         fixture.writer.rebuild().unwrap();
@@ -595,11 +601,11 @@ mod tests {
     #[test]
     fn changes_made_during_a_rebuild_are_kept() {
         let mut fixture = fixture();
-        fixture.fetched("a", mini_doc("alice"));
+        fixture.update("a", mini_doc("alice"));
 
         fixture.writer.start_rebuild().unwrap();
-        fixture.seen("a", status(Status::Deleted));
-        fixture.fetched("b", mini_doc("bob"));
+        fixture.run_job("a", status(Status::Deleted));
+        fixture.update("b", mini_doc("bob"));
         fixture.writer.rebuild_step().unwrap();
 
         assert!(fixture.writer.rebuild.is_none());
@@ -620,7 +626,7 @@ mod tests {
             enrichment: Some(enrichment.clone()),
             ..Facts::default()
         };
-        fixture.fetched("ann", mini_doc("ann"));
+        fixture.update("ann", mini_doc("ann"));
         fixture
             .store
             .put_enrichment(&did("ann"), &enrichment, created)
@@ -638,7 +644,7 @@ mod tests {
         fixture.writer.index.commit().unwrap();
         assert_eq!(fixture.found("an"), ["anna.test", "ann.test"]);
 
-        fixture.fetched("ann", aged);
+        fixture.update("ann", aged);
 
         assert_eq!(fixture.found("an"), ["ann.test", "anna.test"]);
     }
@@ -646,7 +652,7 @@ mod tests {
     #[test]
     fn labels_can_be_withdrawn() {
         let mut fixture = fixture();
-        fixture.fetched("a", mini_doc("a"));
+        fixture.update("a", mini_doc("a"));
 
         fixture.feed("a", issued(label("spam")));
         let found = fixture.reader.search("a.test", 1).unwrap();
@@ -664,7 +670,7 @@ mod tests {
         fixture.feed("a", issued(label("spam")));
         assert!(fixture.store.account(&did("a")).unwrap().is_none());
 
-        fixture.fetched("a", mini_doc("a"));
+        fixture.update("a", mini_doc("a"));
         let found = fixture.reader.search("a.test", 1).unwrap();
         assert_eq!(found[0].labels, [label("spam")]);
     }
@@ -686,7 +692,7 @@ mod tests {
         };
         fixture.feed("a", issued(label("spam")));
 
-        fixture.fetched("a", profile);
+        fixture.update("a", profile);
 
         let found = fixture.reader.search("a.test", 1).unwrap();
         let shown = [vec![label("spam")], self_labels.labels(&did("a"))].concat();
@@ -696,7 +702,7 @@ mod tests {
     #[test]
     fn a_verified_account_with_a_filtered_handle_is_searchable() {
         let mut fixture = fixture();
-        fixture.fetched("coons", mini_doc("coons"));
+        fixture.update("coons", mini_doc("coons"));
         assert!(fixture.found("coons").is_empty());
         let state = VerificationState {
             verifications: Vec::new(),
@@ -713,7 +719,7 @@ mod tests {
             ..Facts::default()
         };
 
-        fixture.fetched("coons", verified);
+        fixture.update("coons", verified);
 
         let found = fixture.reader.search("coons", 1).unwrap();
         assert_eq!(found[0].handle.as_str(), "coons.test");

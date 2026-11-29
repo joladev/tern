@@ -74,7 +74,7 @@ fn distinct_dids(jobs: &[Queued]) -> Vec<Did> {
 #[cfg(test)]
 mod tests {
     use futures_util::future::BoxFuture;
-    use types::{Facts, Job, Profile};
+    use types::{Facts, Job, JobKind, Profile};
 
     use super::*;
 
@@ -118,7 +118,7 @@ mod tests {
         };
         let job = |name| Job {
             did: did(name),
-            seen: Facts::default(),
+            kind: JobKind::Refresh,
         };
         let jobs = vec![job("a"), job("a"), job("b")];
         store.enqueue(Lane::Live, jobs, None).unwrap();

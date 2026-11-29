@@ -5,7 +5,7 @@ use anyhow::Context as _;
 use jiff::{SignedDuration, Timestamp};
 use store::{Lane, Position, Store};
 use tokio::time::{MissedTickBehavior, interval};
-use types::{Facts, Job};
+use types::{Job, JobKind};
 
 use super::room_in_the_background_lane;
 
@@ -36,7 +36,7 @@ impl Stale {
 
             let jobs = scan.stale.into_iter().map(|did| Job {
                 did,
-                seen: Facts::default(),
+                kind: JobKind::Refresh,
             });
             let position = Position::Stale(after.clone());
             self.store

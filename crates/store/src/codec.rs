@@ -2,7 +2,7 @@ use std::any::type_name;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use types::{Account, Did, Job, LabelJob, LabelRecord};
+use types::{Account, Did, Facts, Job, JobKind, LabelJob, LabelRecord};
 
 use crate::{BackfillProgress, EnrichmentRow, Error};
 
@@ -26,7 +26,29 @@ impl Stored for Account {
 }
 impl Stored for EnrichmentRow {}
 impl Stored for Vec<LabelRecord> {}
-impl Stored for Job {}
+impl Stored for Job {
+    const VERSION: u8 = 2;
+
+    fn from_version(version: u8, row: &[u8]) -> Option<Result<Job, Error>> {
+        match version {
+            1 => Some(
+                postcard::from_bytes::<(Did, Facts)>(row)
+                    .map(|(did, facts)| {
+                        let kind = if let Some(profile) = facts.profile {
+                            JobKind::ProfileUpdate(profile)
+                        } else if let Some(status) = facts.status {
+                            JobKind::AccountUpdate(status)
+                        } else {
+                            JobKind::Refresh
+                        };
+                        Job { did, kind }
+                    })
+                    .map_err(Error::from),
+            ),
+            _ => None,
+        }
+    }
+}
 impl Stored for LabelJob {}
 impl Stored for BackfillProgress {}
 impl Stored for Option<Did> {}
@@ -59,7 +81,7 @@ mod tests {
     use serde::Deserialize;
 
     use super::*;
-    use types::{AppviewVerification, Handle, Profile};
+    use types::{AppviewVerification, Handle, Profile, Status};
 
     #[derive(Debug, Deserialize, PartialEq, Serialize)]
     struct Before {
@@ -131,5 +153,36 @@ mod tests {
             ..Account::default()
         };
         assert_eq!(decode::<Account>(&row).unwrap(), account);
+    }
+
+    fn old_job(facts: Facts) -> Vec<u8> {
+        let did = Did::try_from("did:plc:alice".to_owned()).unwrap();
+        [vec![1], postcard::to_stdvec(&(did, facts)).unwrap()].concat()
+    }
+
+    #[test]
+    fn old_job_with_profile_becomes_profile_update() {
+        let profile = Profile {
+            display_name: Some("Alice".to_owned()),
+            ..Profile::default()
+        };
+        let row = old_job(Facts {
+            profile: Some(profile.clone()),
+            ..Facts::default()
+        });
+
+        let job = decode::<Job>(&row).unwrap();
+        assert_eq!(job.kind, JobKind::ProfileUpdate(profile));
+    }
+
+    #[test]
+    fn old_job_with_status_becomes_account_update() {
+        let row = old_job(Facts {
+            status: Some(Status::Inactive),
+            ..Facts::default()
+        });
+
+        let job = decode::<Job>(&row).unwrap();
+        assert_eq!(job.kind, JobKind::AccountUpdate(Status::Inactive));
     }
 }

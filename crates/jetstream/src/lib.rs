@@ -265,7 +265,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_quiet_socket_reconnects_after_the_last_event() {
+    async fn reconnecting_after_quiet_socket() {
         let (listener, url, urls) = listen().await;
         let server_urls = Arc::clone(&urls);
         let server = tokio::spawn(async move {
@@ -287,7 +287,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_full_queue_waits_then_resumes_after_the_last_queued_event() {
+    async fn resuming_after_full_queue() {
         let (listener, url, urls) = listen().await;
         let server_urls = Arc::clone(&urls);
         let server = tokio::spawn(async move {
@@ -347,7 +347,7 @@ mod tests {
     }
 
     #[test]
-    fn rejections_keep_their_reason() {
+    fn reading_rejection_reason() {
         let body = br#"{"error":"InvalidRequest","message":"bad"}"#;
         assert_eq!(rejection_reason(Some(body)), "InvalidRequest");
         assert_eq!(rejection_reason(Some(b"nope")), "nope");

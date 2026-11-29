@@ -200,7 +200,7 @@ mod tests {
     }
 
     #[test]
-    fn a_deleted_profile_record_clears_the_profile() {
+    fn profile_deletion_clears_the_profile() {
         let frame = Frame::parse(
             r#"{"$type":"message","payload":{
                 "$type":"network.bsky.jetstream.subscribeEvents#commit",

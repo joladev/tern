@@ -168,7 +168,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reads_the_verification_for_the_handle_and_name_it_judged() {
+    fn verification_includes_handle_and_display_name_from_profile() {
         let profile = r#"{
             "did": "did:plc:x",
             "handle": "x.test",

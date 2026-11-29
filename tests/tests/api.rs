@@ -98,7 +98,7 @@ fn a_label_issued_before_its_account_exists_shows_once_the_account_appears() {
 }
 
 #[test]
-fn enrichment_changes_the_ranking() {
+fn more_followers_rank_higher() {
     let harness = Harness::connect();
     harness.create_account("did:plc:rank1", "rankfirst.test", "Rank");
     harness.create_account("did:plc:rank2", "ranksecond.test", "Rank");

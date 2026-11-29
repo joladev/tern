@@ -153,7 +153,7 @@ mod tests {
     }
 
     #[test]
-    fn a_full_name_finds_an_account_named_with_only_part_of_it() {
+    fn full_name_can_result_in_partial_matches() {
         let (reader, mut writer) = open_index();
         let jay = actor_with_handle("jay", "jay.bsky.team", Some("Jay"));
         writer.upsert(&jay, 1).unwrap();
@@ -163,7 +163,7 @@ mod tests {
     }
 
     #[test]
-    fn punctuation_in_a_query_matches_a_name_split_at_it() {
+    fn searching_name_with_punctuation() {
         let (reader, mut writer) = open_index();
         let paul = actor_with_handle("p", "pfrazee.com", Some("P(aul) Frazee"));
         writer.upsert(&paul, 1).unwrap();
@@ -173,7 +173,7 @@ mod tests {
     }
 
     #[test]
-    fn a_word_inside_a_cjk_name_finds_the_account() {
+    fn words_inside_cjk_names_can_be_matched() {
         let (reader, mut writer) = open_index();
         let tokyo = actor_with_handle("t", "tokyo.test", Some("東京創元社"));
         writer.upsert(&tokyo, 1).unwrap();
@@ -183,7 +183,7 @@ mod tests {
     }
 
     #[test]
-    fn a_handle_whose_first_label_is_the_query_beats_bigger_prefixes() {
+    fn a_handle_whose_first_label_matches_the_query_beats_bigger_prefixes() {
         let (reader, mut writer) = open_index();
         writer
             .upsert(&actor_with_handle("j", "jola.dev", None), 1000)
@@ -224,7 +224,7 @@ mod tests {
     }
 
     #[test]
-    fn the_handle_after_a_dot_matches() {
+    fn searching_by_handle_domain() {
         let (reader, mut writer) = open_index();
         let safety = actor_with_handle("safety", "safety.bsky.app", None);
         writer.upsert(&safety, 1).unwrap();
@@ -247,7 +247,7 @@ mod tests {
     }
 
     #[test]
-    fn a_name_with_a_hyphen_is_found_as_typed() {
+    fn ending_with_hyphen_doesnt_break_search() {
         let (reader, mut writer) = open_index();
         let aoc = actor_with_handle("aoc", "aoc.bsky.social", Some("Alexandria Ocasio-Cortez"));
         writer.upsert(&aoc, 1).unwrap();
@@ -303,7 +303,7 @@ mod tests {
     }
 
     #[test]
-    fn limit_caps_the_results() {
+    fn limits_are_applied() {
         let (reader, mut writer) = open_index();
         for (score, name) in (0u64..).zip(["aa", "ab", "ac"]) {
             writer.upsert(&actor(name, None), score).unwrap();
@@ -331,7 +331,7 @@ mod tests {
     }
 
     #[test]
-    fn an_index_never_committed_is_rebuilt() {
+    fn uncommitted_index_is_rebuilt() {
         let dir = tempfile::tempdir().unwrap();
         let (_reader, writer) = open(&index_path(&dir)).unwrap();
         assert!(writer.needs_rebuild());

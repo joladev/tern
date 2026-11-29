@@ -39,7 +39,7 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn jobs_in_the_feed_lane_are_handed_to_the_writer() {
+    async fn jobs_in_the_feed_lane_are_handed_directly_to_the_writer() {
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(Store::open(dir.path()).unwrap());
         let (writer, mut inbox) = mpsc::channel(1);

@@ -107,7 +107,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_round_asks_every_source_once_about_each_account() {
+    async fn a_round_checks_every_source_once_for_each_account() {
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(Store::open(dir.path()).unwrap());
         let (writer, _inbox) = mpsc::channel(1);

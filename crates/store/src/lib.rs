@@ -366,7 +366,7 @@ mod tests {
     }
 
     #[test]
-    fn the_newest_record_for_a_label_is_the_one_that_counts() {
+    fn newer_label_record_replaces_older() {
         let (_dir, store) = open();
         let alice = did("alice");
         let spam = issued(label("spam"));
@@ -383,7 +383,7 @@ mod tests {
     }
 
     #[test]
-    fn a_withdrawal_for_another_version_leaves_the_label() {
+    fn withdrawal_only_applies_to_same_version() {
         let (_dir, store) = open();
         let alice = did("alice");
         let version = |cid: &str| Label {
@@ -399,7 +399,7 @@ mod tests {
     }
 
     #[test]
-    fn listed_accounts_carry_their_labels() {
+    fn listed_accounts_include_labels() {
         let (_dir, store) = open();
         for name in ["a", "b", "c"] {
             store.put_account(&did(name), &account("x.test")).unwrap();

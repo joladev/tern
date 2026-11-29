@@ -474,7 +474,7 @@ mod tests {
     }
 
     #[test]
-    fn an_account_with_a_handle_becomes_searchable() {
+    fn accounts_with_handles_can_be_searched() {
         let mut fixture = fixture();
 
         fixture.fetched("a", mini_doc("alice"));
@@ -483,7 +483,7 @@ mod tests {
     }
 
     #[test]
-    fn an_account_without_a_handle_is_stored_but_not_searchable() {
+    fn accounts_without_handles_are_stored_but_not_searchable() {
         let mut fixture = fixture();
 
         fixture.fetched("a", named("Alice"));
@@ -493,7 +493,7 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_handle_clears_the_handle() {
+    fn clear_handle_when_unset() {
         let mut fixture = fixture();
         let fetched = mini_doc("alice").or(named("Old Name"));
 
@@ -503,7 +503,7 @@ mod tests {
     }
 
     #[test]
-    fn what_the_trigger_saw_wins_over_what_was_fetched() {
+    fn data_in_event_override_sources() {
         let mut fixture = fixture();
         let fetched = mini_doc("alice").or(named("Old Name"));
 
@@ -560,7 +560,7 @@ mod tests {
     }
 
     #[test]
-    fn a_job_leaves_the_queue_once_every_source_answered() {
+    fn a_job_leaves_the_queue_once_processing_finished() {
         let mut fixture = fixture();
 
         fixture.fetched("a", mini_doc("alice"));
@@ -570,7 +570,7 @@ mod tests {
     }
 
     #[test]
-    fn a_job_with_a_failed_source_keeps_what_was_learned_and_still_ends() {
+    fn one_source_failing_doesnt_prevent_updates() {
         let mut fixture = fixture();
         let fetched = vec![answer("a", mini_doc("alice")), failure("a")];
 
@@ -644,7 +644,7 @@ mod tests {
     }
 
     #[test]
-    fn a_label_from_the_feed_shows_on_the_account_until_it_is_withdrawn() {
+    fn labels_can_be_withdrawn() {
         let mut fixture = fixture();
         fixture.fetched("a", mini_doc("a"));
 
@@ -658,7 +658,7 @@ mod tests {
     }
 
     #[test]
-    fn a_label_for_an_unknown_account_is_kept_without_creating_the_account() {
+    fn labels_are_not_stored_on_account() {
         let mut fixture = fixture();
 
         fixture.feed("a", issued(label("spam")));
@@ -670,7 +670,7 @@ mod tests {
     }
 
     #[test]
-    fn self_labels_on_the_profile_are_shown_after_the_labels_from_labelers() {
+    fn self_labels_come_last_in_list() {
         let mut fixture = fixture();
         let self_labels = SelfLabels {
             values: vec!["porn".to_owned()],

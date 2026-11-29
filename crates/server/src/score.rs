@@ -36,7 +36,7 @@ mod tests {
     }
 
     #[test]
-    fn age_breaks_ties_between_similar_accounts() {
+    fn age_breaks_ties() {
         assert!(score(100, 500) > score(100, 5));
     }
 

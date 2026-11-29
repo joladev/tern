@@ -150,7 +150,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn gives_up_after_the_scan_depth() {
+    fn stops_at_scan_depth() {
         let mut schema = Schema::builder();
         let field = schema.add_text_field("terms", STRING);
         let index = Index::create_in_ram(schema.build());

@@ -477,7 +477,7 @@ mod tests {
     }
 
     #[test]
-    fn expired_labels_are_left_out() {
+    fn expired_labels_are_not_shown() {
         let actor = Actor {
             did: Did::try_from("did:plc:alice".to_owned()).unwrap(),
             handle: Handle::try_from("alice.test".to_owned()).unwrap(),

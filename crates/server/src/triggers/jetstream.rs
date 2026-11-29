@@ -62,7 +62,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_job_carries_what_its_event_says() {
+    fn jobs_contain_information_from_event() {
         let profile = Profile {
             display_name: Some("Alice".to_owned()),
             ..Profile::default()

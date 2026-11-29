@@ -2,8 +2,8 @@ use std::time::Instant;
 
 use futures_util::future::BoxFuture;
 use futures_util::stream::{self, StreamExt};
-use slingshot::{Client, Error, Resolution};
-use types::{Did, Facts, Fetched, HandleFact, Profile};
+use slingshot::{Client, Error};
+use types::{Did, Facts, Fetched, MiniDoc, Profile};
 
 use super::Source;
 
@@ -20,11 +20,11 @@ impl Source for SlingshotIdentity {
     fn fetch<'a>(&'a self, dids: &'a [Did]) -> BoxFuture<'a, Fetched> {
         let calls = dids.iter().map(|did| async move {
             let start = Instant::now();
-            let handle = self.client.resolve_handle(did).await;
+            let mini_doc = self.client.resolve_mini_doc(did).await;
             metrics::histogram!("tern_handle_lookup_seconds").record(start.elapsed());
-            metrics::counter!("tern_handle_lookups_total", "outcome" => outcome(&handle))
+            metrics::counter!("tern_handle_lookups_total", "outcome" => outcome(&mini_doc))
                 .increment(1);
-            (did, handle.map(handle_facts))
+            (did, mini_doc.map(mini_doc_facts))
         });
         Box::pin(gather(calls.collect(), self.concurrency))
     }
@@ -70,23 +70,17 @@ where
     fetched
 }
 
-fn outcome(result: &Result<Resolution, Error>) -> &'static str {
+fn outcome(result: &Result<Option<MiniDoc>, Error>) -> &'static str {
     match result {
-        Ok(Resolution::Handle(_)) => "handle",
-        Ok(Resolution::Invalid) => "invalid",
-        Ok(Resolution::Unknown) => "unknown",
+        Ok(Some(_)) => "mini_doc",
+        Ok(None) => "unknown",
         Err(_) => "error",
     }
 }
 
-fn handle_facts(resolution: Resolution) -> Facts {
-    let handle = match resolution {
-        Resolution::Handle(handle) => Some(HandleFact::Resolved(handle)),
-        Resolution::Invalid => Some(HandleFact::Invalid),
-        Resolution::Unknown => None,
-    };
+fn mini_doc_facts(mini_doc: Option<MiniDoc>) -> Facts {
     Facts {
-        handle,
+        mini_doc,
         ..Facts::default()
     }
 }
@@ -95,16 +89,5 @@ fn profile_facts(profile: Profile) -> Facts {
     Facts {
         profile: Some(profile),
         ..Facts::default()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn an_invalid_handle_is_reported_as_invalid() {
-        let facts = handle_facts(Resolution::Invalid);
-        assert_eq!(facts.handle, Some(HandleFact::Invalid));
     }
 }

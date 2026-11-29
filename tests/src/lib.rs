@@ -11,7 +11,8 @@ const SERVICE_URL: &str = "http://127.0.0.1:13000";
 const MOCK_URL: &str = "http://127.0.0.1:13001";
 const METRICS_URL: &str = "http://127.0.0.1:13002";
 const SEARCH_PATH: &str = "/xrpc/town.cove.actor.searchActorsTypeahead";
-const BLUESKY_SEARCH_PATH: &str = "/xrpc/app.bsky.actor.searchActorsTypeahead";
+const RESOLVE_HANDLE_PATH: &str = "/xrpc/town.cove.identity.resolveHandle";
+const RESOLVE_MINI_DOC_PATH: &str = "/xrpc/town.cove.identity.resolveMiniDoc";
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 pub const CHANGE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -38,6 +39,16 @@ struct SearchResponse {
     actors: Vec<Actor>,
 }
 
+#[derive(Deserialize)]
+struct ResolveHandleResponse {
+    did: String,
+}
+
+#[derive(Deserialize)]
+struct ResolveMiniDocResponse {
+    did: String,
+}
+
 pub struct Harness {
     client: Client,
 }
@@ -61,22 +72,32 @@ impl Harness {
     }
 
     pub fn search(&self, query: &str) -> Vec<Actor> {
-        let response = self.request(query, "10");
+        let response = self.search_request(query, "10");
         assert_eq!(response.status(), StatusCode::OK);
         let body: SearchResponse = response.json().unwrap();
         body.actors
     }
 
-    pub fn search_as_bluesky(&self, query: &str) -> Vec<Actor> {
-        let response = self
-            .client
-            .get(format!("{SERVICE_URL}{BLUESKY_SEARCH_PATH}"))
-            .query(&[("q", query)])
-            .send()
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        let body: SearchResponse = response.json().unwrap();
-        body.actors
+    pub fn resolve_handle(&self, handle: &str) -> Option<String> {
+        let response = self.resolve_handle_request(handle);
+        match response.status() {
+            StatusCode::OK => {
+                let body: ResolveHandleResponse = response.json().unwrap();
+                Some(body.did)
+            }
+            _ => None,
+        }
+    }
+
+    pub fn resolve_mini_doc(&self, identifier: &str) -> Option<String> {
+        let response = self.resolve_mini_doc_request(identifier);
+        match response.status() {
+            StatusCode::OK => {
+                let body: ResolveMiniDocResponse = response.json().unwrap();
+                Some(body.did)
+            }
+            _ => None,
+        }
     }
 
     pub fn stats(&self) -> Value {
@@ -87,7 +108,7 @@ impl Harness {
     }
 
     pub fn search_with_limit(&self, limit: &str) -> (StatusCode, Value) {
-        let response = self.request("a", limit);
+        let response = self.search_request("a", limit);
         (response.status(), response.json().unwrap())
     }
 
@@ -113,7 +134,7 @@ impl Harness {
         Some(allowed.to_str().unwrap().to_owned())
     }
 
-    fn request(&self, query: &str, limit: &str) -> reqwest::blocking::Response {
+    fn search_request(&self, query: &str, limit: &str) -> reqwest::blocking::Response {
         self.client
             .get(format!("{SERVICE_URL}{SEARCH_PATH}"))
             .query(&[("q", query), ("limit", limit)])
@@ -126,6 +147,22 @@ impl Harness {
             .get(format!("{SERVICE_URL}{SEARCH_PATH}"))
             .query(&[("q", "a")])
             .header("Origin", origin)
+            .send()
+            .unwrap()
+    }
+
+    fn resolve_handle_request(&self, handle: &str) -> reqwest::blocking::Response {
+        self.client
+            .get(format!("{SERVICE_URL}{RESOLVE_HANDLE_PATH}"))
+            .query(&[("handle", handle)])
+            .send()
+            .unwrap()
+    }
+
+    fn resolve_mini_doc_request(&self, handle: &str) -> reqwest::blocking::Response {
+        self.client
+            .get(format!("{SERVICE_URL}{RESOLVE_MINI_DOC_PATH}"))
+            .query(&[("identifier", handle)])
             .send()
             .unwrap()
     }
@@ -159,6 +196,22 @@ impl Harness {
                 .is_some_and(|a| a.handle == handle)
         });
         assert!(found, "`{query}` never found {handle} first");
+        start.elapsed()
+    }
+
+    pub fn wait_for_resolve_handle(&self, handle: &str) -> Duration {
+        let start = Instant::now();
+        let found = wait_for(CHANGE_TIMEOUT, || self.resolve_handle(handle).is_some());
+        assert!(found, "never resolved {handle}");
+        start.elapsed()
+    }
+
+    pub fn wait_for_resolve_mini_doc(&self, identifier: &str) -> Duration {
+        let start = Instant::now();
+        let found = wait_for(CHANGE_TIMEOUT, || {
+            self.resolve_mini_doc(identifier).is_some()
+        });
+        assert!(found, "never resolved minidoc {identifier}");
         start.elapsed()
     }
 

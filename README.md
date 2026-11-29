@@ -69,6 +69,24 @@ Query params:
 
 There's also a `com.atproto.identity.resolveHandle` alias.
 
+### `GET /xrpc/town.cove.identity.resolveMiniDoc`
+
+Convert any atproto handle or did into a `miniDoc`, containing the did, handle, PDS URL, and signing key, using tern's index and store.
+
+Query params:
+* `identifier` - the identifier you're resolving, eg `nel.pet` or `did:plc:bvraa6gajy4tfr3eh2sisdkr`.
+
+```json
+{
+  "did": "did:plc:h5wsnqetncv6lu2weom35lg2",
+  "handle": "nel.pet",
+  "pds": "https://pds.nel.pet",
+  "signing_key": "zQ3shTg26EL5eLGxhriRbz3KsZd6kDZQHkMw7BiR6e9zwyRyu"
+}
+```
+
+There's also a `blue.microcosm.identity.resolveMiniDoc` alias.
+
 ## Design
 
 I'll try to note down some of the design decisions here.

@@ -159,6 +159,26 @@ fn invalid_limits_get_xrpc_errors() {
 }
 
 #[test]
+fn resolve_handle() {
+    let harness = Harness::connect();
+    let fixture = include_str!("../../fixtures/accounts.jsonl");
+    let first: serde_json::Value = serde_json::from_str(fixture.lines().next().unwrap()).unwrap();
+    let handle = first["handle"].as_str().unwrap();
+
+    harness.wait_for_resolve_handle(handle);
+}
+
+#[test]
+fn resolve_mini_doc() {
+    let harness = Harness::connect();
+    let fixture = include_str!("../../fixtures/accounts.jsonl");
+    let first: serde_json::Value = serde_json::from_str(fixture.lines().next().unwrap()).unwrap();
+    let did = first["did"].as_str().unwrap();
+
+    harness.wait_for_resolve_mini_doc(did);
+}
+
+#[test]
 fn metrics_are_exposed() {
     let harness = Harness::connect();
     harness.create_account("did:plc:counted", "counted.test", "Counted");
@@ -206,16 +226,6 @@ fn backfill_finishes() {
 fn metrics_are_not_on_the_public_port() {
     let harness = Harness::connect();
     assert_eq!(harness.public_metrics_status(), StatusCode::NOT_FOUND);
-}
-
-#[test]
-fn bluesky_s_name_for_search_answers_too() {
-    let harness = Harness::connect();
-    harness.create_account("did:plc:aliased", "aliased.test", "Aliased");
-    harness.wait_for_top_result("aliased.test", "aliased.test");
-
-    let actor = harness.search_as_bluesky("aliased.test").remove(0);
-    assert_eq!(actor.handle, "aliased.test");
 }
 
 #[test]

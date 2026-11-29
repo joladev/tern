@@ -35,6 +35,8 @@ use triggers::labeler::Labeler;
 use triggers::stale::Stale;
 use writer::Writer;
 
+use crate::http::HttpState;
+
 #[global_allocator]
 static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
@@ -252,7 +254,8 @@ async fn serve(data_dir: &Path, args: ServeArgs) -> anyhow::Result<()> {
     let metrics_server = axum::serve(metrics_listener, http::metrics_router(exporter))
         .with_graceful_shutdown(cancel.clone().cancelled_owned());
     let shutdown = cancel.clone().cancelled_owned();
-    let server = axum::serve(listener, http::router(reader)).with_graceful_shutdown(shutdown);
+    let state = HttpState { reader, store };
+    let server = axum::serve(listener, http::router(state)).with_graceful_shutdown(shutdown);
 
     let mut tasks = JoinSet::new();
     spawn_finite(&mut tasks, &cancel, backfill.run());

@@ -3,7 +3,7 @@ mod slurs;
 use std::collections::HashMap;
 use std::fmt;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 
 const INVALID_HANDLE: &str = "handle.invalid";
 const AT_SCHEME: &str = "at://";
@@ -93,6 +93,56 @@ pub struct Datetime {
     timestamp: jiff::Timestamp,
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct PdsUrl(String);
+
+impl PdsUrl {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for PdsUrl {
+    type Error = ParseError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        if (value.starts_with("https://") || value.starts_with("http://")) && value.is_ascii() {
+            return Ok(PdsUrl(value));
+        }
+        Err(ParseError::PdsUrl(value))
+    }
+}
+
+impl std::str::FromStr for PdsUrl {
+    type Err = ParseError;
+
+    fn from_str(text: &str) -> Result<PdsUrl, ParseError> {
+        PdsUrl::try_from(text.to_owned())
+    }
+}
+
+impl From<PdsUrl> for String {
+    fn from(pds_url: PdsUrl) -> String {
+        pds_url.0
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SigningKey(pub String);
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct MiniDoc {
+    #[serde(deserialize_with = "handle_or_none")]
+    pub handle: Option<Handle>,
+    pub pds: PdsUrl,
+    pub signing_key: SigningKey,
+}
+
+fn handle_or_none<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Handle>, D::Error> {
+    String::deserialize(deserializer).map(|handle| Handle::try_from(handle).ok())
+}
+
 impl Datetime {
     pub fn as_str(&self) -> &str {
         &self.text
@@ -128,6 +178,8 @@ pub enum ParseError {
     Handle(String),
     #[error("invalid date and time `{0}`")]
     Datetime(String),
+    #[error("invalid PDS URL `{0}`")]
+    PdsUrl(String),
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -136,6 +188,8 @@ pub struct Account {
     pub profile: Profile,
     pub active: bool,
     pub verification: Option<AppviewVerification>,
+    pub pds_url: Option<PdsUrl>,
+    pub signing_key: Option<SigningKey>,
 }
 
 impl Default for Account {
@@ -145,6 +199,8 @@ impl Default for Account {
             profile: Profile::default(),
             active: true,
             verification: None,
+            pds_url: None,
+            signing_key: None,
         }
     }
 }
@@ -353,12 +409,6 @@ pub struct Enrichment {
     pub created_at: Option<Datetime>,
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-pub enum HandleFact {
-    Resolved(Handle),
-    Invalid,
-}
-
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 pub enum Status {
     Active,
@@ -368,7 +418,7 @@ pub enum Status {
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct Facts {
-    pub handle: Option<HandleFact>,
+    pub mini_doc: Option<MiniDoc>,
     pub profile: Option<Profile>,
     pub status: Option<Status>,
     pub enrichment: Option<Enrichment>,
@@ -378,7 +428,7 @@ pub struct Facts {
 impl Facts {
     pub fn or(self, other: Facts) -> Facts {
         Facts {
-            handle: self.handle.or(other.handle),
+            mini_doc: self.mini_doc.or(other.mini_doc),
             profile: self.profile.or(other.profile),
             status: self.status.or(other.status),
             enrichment: self.enrichment.or(other.enrichment),
@@ -507,5 +557,41 @@ mod tests {
 
         account.active = false;
         assert!(account.searchable_handle().is_none());
+    }
+
+    #[test]
+    fn reads_a_mini_doc_with_handle() {
+        let body = r#"{
+                "did": "did:plc:bvraa6gajy4tfr3eh2sisdkr",
+                "handle": "jola.dev",
+                "pds": "https://pds.cove.town",
+                "signing_key": "zQ3shpq1g134o7HGDb86CtQFxnHqzx5pZWknrVX2Waum3fF6j"
+            }"#;
+
+        let result: MiniDoc = serde_json::from_str(body).unwrap();
+        let mini_doc = MiniDoc {
+            handle: Handle::try_from("jola.dev".to_owned()).ok(),
+            pds: PdsUrl::try_from("https://pds.cove.town".to_owned()).unwrap(),
+            signing_key: SigningKey("zQ3shpq1g134o7HGDb86CtQFxnHqzx5pZWknrVX2Waum3fF6j".to_owned()),
+        };
+        assert_eq!(result, mini_doc);
+    }
+
+    #[test]
+    fn reads_a_mini_doc_without_handle() {
+        let body = r#"{
+                "did": "did:plc:bvraa6gajy4tfr3eh2sisdkr",
+                "handle": "handle.invalid",
+                "pds": "https://pds.cove.town",
+                "signing_key": "zQ3shpq1g134o7HGDb86CtQFxnHqzx5pZWknrVX2Waum3fF6j"
+            }"#;
+
+        let result: MiniDoc = serde_json::from_str(body).unwrap();
+        let mini_doc = MiniDoc {
+            handle: None,
+            pds: PdsUrl::try_from("https://pds.cove.town".to_owned()).unwrap(),
+            signing_key: SigningKey("zQ3shpq1g134o7HGDb86CtQFxnHqzx5pZWknrVX2Waum3fF6j".to_owned()),
+        };
+        assert_eq!(result, mini_doc);
     }
 }

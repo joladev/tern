@@ -3564,6 +3564,7 @@ dependencies = [
  "jiff",
  "regex",
  "serde",
+ "serde_json",
  "thiserror",
 ]
 

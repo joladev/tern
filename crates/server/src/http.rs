@@ -2,16 +2,19 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::extract::rejection::QueryRejection;
-use axum::extract::{Query, State};
+use axum::extract::{FromRef, Query, State};
 use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use jiff::Timestamp;
 use search::{Actor, Reader};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
+use store::Store;
 use tower_http::cors::{AllowHeaders, Any, CorsLayer};
-use types::{Datetime, Did, Handle, Label, Verification, VerificationState};
+use types::{
+    Account, Datetime, Did, Handle, Label, PdsUrl, SigningKey, Verification, VerificationState,
+};
 
 use crate::telemetry::Exporter;
 
@@ -20,7 +23,19 @@ const DEFAULT_LIMIT: usize = 10;
 const PREFLIGHT_MAX_AGE: Duration = Duration::from_secs(86_400);
 const MAX_LIMIT: usize = 100;
 
-pub fn router(reader: Reader) -> Router {
+#[derive(Clone)]
+pub struct HttpState {
+    pub reader: Reader,
+    pub store: Arc<Store>,
+}
+
+impl FromRef<HttpState> for search::Reader {
+    fn from_ref(state: &HttpState) -> Self {
+        state.reader.clone()
+    }
+}
+
+pub fn router(state: HttpState) -> Router {
     Router::new()
         .route(
             "/xrpc/town.cove.actor.searchActorsTypeahead",
@@ -35,10 +50,18 @@ pub fn router(reader: Reader) -> Router {
             "/xrpc/com.atproto.identity.resolveHandle",
             get(resolve_handle),
         )
+        .route(
+            "/xrpc/town.cove.identity.resolveMiniDoc",
+            get(resolve_mini_doc),
+        )
+        .route(
+            "/xrpc/blue.microcosm.identity.resolveMiniDoc",
+            get(resolve_mini_doc),
+        )
         .route("/xrpc/town.cove.actor.getStats", get(stats))
         .route("/xrpc/_health", get(health))
         .layer(cors())
-        .with_state(reader)
+        .with_state(state)
 }
 
 pub fn metrics_router(exporter: Arc<Exporter>) -> Router {
@@ -245,6 +268,87 @@ async fn resolve_handle(
     }
 }
 
+#[derive(Deserialize)]
+struct ResolveMiniDocParams {
+    identifier: Identity,
+}
+
+#[derive(Serialize)]
+struct ResolveMiniDocResponse {
+    did: Did,
+    #[serde(serialize_with = "handle_or_invalid")]
+    handle: Option<Handle>,
+    pds: PdsUrl,
+    signing_key: SigningKey,
+}
+
+fn handle_or_invalid<S: Serializer>(
+    handle: &Option<Handle>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let handle = handle.as_ref().map_or("handle.invalid", Handle::as_str);
+    serializer.serialize_str(handle)
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Identity {
+    Did(Did),
+    Handle(Handle),
+}
+
+async fn resolve_mini_doc(
+    State(state): State<HttpState>,
+    params: Result<Query<ResolveMiniDocParams>, QueryRejection>,
+) -> Result<Json<ResolveMiniDocResponse>, XrpcError> {
+    let Query(params) =
+        params.map_err(|rejection| XrpcError::InvalidRequest(rejection.body_text()))?;
+    let identity = params.identifier;
+
+    let start = Instant::now();
+    let (did, account) = tokio::task::spawn_blocking(move || {
+        let did = match identity {
+            Identity::Did(did) => did,
+            Identity::Handle(handle) => {
+                let did = state
+                    .reader
+                    .resolve_handle(&handle)
+                    .map_err(|e| XrpcError::Internal(e.into()))?;
+                did.ok_or(XrpcError::HandleNotFound)?
+            }
+        };
+
+        let account = state
+            .store
+            .account(&did)
+            .map_err(|e| XrpcError::Internal(e.into()))?;
+        Ok((did, account))
+    })
+    .await
+    .map_err(|err| XrpcError::Internal(err.into()))??;
+
+    metrics::histogram!("tern_resolve_mini_doc_seconds").record(start.elapsed());
+
+    let Some(Account {
+        handle,
+        pds_url: Some(pds),
+        signing_key: Some(signing_key),
+        ..
+    }) = account
+    else {
+        return Err(XrpcError::InvalidRequest(
+            "Errored while trying to resolve handle to DID".to_owned(),
+        ));
+    };
+
+    Ok(Json(ResolveMiniDocResponse {
+        did,
+        handle,
+        pds,
+        signing_key,
+    }))
+}
+
 #[derive(Serialize)]
 struct StatsResponse {
     index: IndexStats,
@@ -310,6 +414,57 @@ impl IntoResponse for XrpcError {
 mod tests {
     use super::*;
 
+    use axum::http::Uri;
+
+    struct Fixture {
+        _dir: tempfile::TempDir,
+        state: HttpState,
+        index: search::Writer,
+    }
+
+    impl Fixture {
+        fn add(&mut self, name: &str) -> Account {
+            let account = account(name);
+            self.state.store.put_account(&did(name), &account).unwrap();
+            let actor = Actor {
+                did: did(name),
+                handle: account.handle.clone().unwrap(),
+                display_name: None,
+                avatar_cid: None,
+                labels: Vec::new(),
+                created_at: None,
+                verification: None,
+            };
+            self.index.upsert(&actor, 1).unwrap();
+            self.index.commit().unwrap();
+            account
+        }
+    }
+
+    fn fixture() -> Fixture {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(Store::open(&dir.path().join("store")).unwrap());
+        let (reader, index) = search::open_in_memory().unwrap();
+        Fixture {
+            _dir: dir,
+            state: HttpState { reader, store },
+            index,
+        }
+    }
+
+    fn did(name: &str) -> Did {
+        Did::try_from(format!("did:plc:{name}")).unwrap()
+    }
+
+    fn account(name: &str) -> Account {
+        Account {
+            handle: Handle::try_from(format!("{name}.test")).ok(),
+            pds_url: PdsUrl::try_from("https://pds.test".to_owned()).ok(),
+            signing_key: Some(SigningKey("key".to_owned())),
+            ..Account::default()
+        }
+    }
+
     fn label(exp: Option<&str>) -> Label {
         Label {
             src: Did::try_from("did:plc:labeler".to_owned()).unwrap(),
@@ -338,5 +493,90 @@ mod tests {
 
         let exps: Vec<_> = view.labels.iter().map(|label| label.exp.clone()).collect();
         assert_eq!(exps, [None]);
+    }
+
+    #[tokio::test]
+    async fn did_resolves_to_mini_doc() {
+        let mut fixture = fixture();
+        let account = fixture.add("alice");
+
+        let params = ResolveMiniDocParams {
+            identifier: Identity::Did(did("alice")),
+        };
+        let response = resolve_mini_doc(State(fixture.state.clone()), Ok(Query(params))).await;
+
+        let Ok(Json(doc)) = response else {
+            panic!("the mini doc did not resolve");
+        };
+        assert_eq!(doc.did, did("alice"));
+        assert_eq!(doc.handle, account.handle);
+        assert_eq!(doc.pds, account.pds_url.unwrap());
+        assert_eq!(doc.signing_key, account.signing_key.unwrap());
+    }
+
+    #[tokio::test]
+    async fn handle_resolves_to_mini_doc() {
+        let mut fixture = fixture();
+        let state = State(fixture.state.clone());
+        fixture.add("alice");
+
+        let params = ResolveMiniDocParams {
+            identifier: Identity::Handle(Handle::try_from("alice.test".to_owned()).unwrap()),
+        };
+        let response = resolve_mini_doc(state, Ok(Query(params))).await;
+
+        let Ok(Json(doc)) = response else {
+            panic!("the mini doc did not resolve");
+        };
+        assert_eq!(doc.did, did("alice"));
+    }
+
+    #[tokio::test]
+    async fn no_handle_to_handle_invalid() {
+        let fixture = fixture();
+        let state = State(fixture.state.clone());
+        let name = "alice";
+        let mut account = account(name);
+        account.handle = None;
+        state.store.put_account(&did(name), &account).unwrap();
+
+        let params = ResolveMiniDocParams {
+            identifier: Identity::Did(did("alice")),
+        };
+        let response = resolve_mini_doc(state, Ok(Query(params)))
+            .await
+            .into_response();
+
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let response_string = std::str::from_utf8(&bytes).expect("response is valid utf8");
+        assert!(response_string.contains(r#""handle":"handle.invalid""#));
+    }
+
+    #[tokio::test]
+    async fn resolving_non_existant_did() {
+        let fixture = fixture();
+        let state = State(fixture.state.clone());
+        let params = ResolveMiniDocParams {
+            identifier: Identity::Did(did("alice")),
+        };
+        let response = resolve_mini_doc(state, Ok(Query(params))).await;
+
+        let Err(XrpcError::InvalidRequest(message)) = response else {
+            panic!("the mini doc did not resolve");
+        };
+        assert_eq!(message, "Errored while trying to resolve handle to DID");
+    }
+
+    #[tokio::test]
+    async fn reading_query_params_identity() {
+        let uri = "/?identifier=did:plc:alice".parse::<Uri>().unwrap();
+        let query = Query::<ResolveMiniDocParams>::try_from_uri(&uri).unwrap();
+        assert!(matches!(query.identifier, Identity::Did(_)));
+
+        let uri = "/?identifier=nel.pet".parse::<Uri>().unwrap();
+        let query = Query::<ResolveMiniDocParams>::try_from_uri(&uri).unwrap();
+        assert!(matches!(query.identifier, Identity::Handle(_)));
     }
 }

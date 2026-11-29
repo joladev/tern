@@ -1,6 +1,6 @@
 use reqwest::{Client as HttpClient, StatusCode};
 use serde::Deserialize;
-use types::{Did, Handle, Profile, ProfileRecord};
+use types::{Did, MiniDoc, Profile, ProfileRecord};
 
 const RESOLVE_PATH: &str = "/xrpc/com.bad-example.identity.resolveMiniDoc";
 const GET_RECORD_PATH: &str = "/xrpc/com.atproto.repo.getRecord";
@@ -24,18 +24,6 @@ pub enum Error {
     Body(#[source] reqwest::Error),
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub enum Resolution {
-    Handle(Handle),
-    Invalid,
-    Unknown,
-}
-
-#[derive(Deserialize)]
-struct MiniDoc {
-    handle: String,
-}
-
 #[derive(Deserialize)]
 struct Record {
     cid: Option<String>,
@@ -52,7 +40,7 @@ impl Client {
         Client { http, base_url }
     }
 
-    pub async fn resolve_handle(&self, did: &Did) -> Result<Resolution, Error> {
+    pub async fn resolve_mini_doc(&self, did: &Did) -> Result<Option<MiniDoc>, Error> {
         let response = self
             .http
             .get(format!("{}{RESOLVE_PATH}", self.base_url))
@@ -63,12 +51,12 @@ impl Client {
 
         match response.status() {
             StatusCode::OK => {}
-            StatusCode::BAD_REQUEST => return Ok(Resolution::Unknown),
+            StatusCode::BAD_REQUEST => return Ok(None),
             status => return Err(Error::Status(status)),
         }
 
         let doc: MiniDoc = response.json().await.map_err(Error::Body)?;
-        Ok(Handle::try_from(doc.handle).map_or(Resolution::Invalid, Resolution::Handle))
+        Ok(Some(doc))
     }
 
     pub async fn profile(&self, did: &Did) -> Result<Profile, Error> {
@@ -108,6 +96,7 @@ fn profile_without_record(failure: &Failure) -> Result<Profile, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use types::Profile;
 
     #[test]
     fn reads_the_profile_from_a_record() {

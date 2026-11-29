@@ -6,9 +6,7 @@ use search::Actor;
 use store::{Queued, Store};
 use tokio::sync::mpsc;
 use tokio::task::block_in_place;
-use types::{
-    Account, Did, Enrichment, Facts, Fetched, HandleFact, Label, LabelJob, LabelRecord, Status,
-};
+use types::{Account, Did, Enrichment, Facts, Fetched, Label, LabelJob, LabelRecord, Status};
 
 use crate::score;
 
@@ -194,10 +192,10 @@ impl Writer {
         // and can be behind, so it might return conflicting information.
         // This check protects us from accidentally reviving inactive accounts.
         if account.active {
-            match facts.handle {
-                Some(HandleFact::Resolved(handle)) => account.handle = Some(handle),
-                Some(HandleFact::Invalid) => account.handle = None,
-                None => {}
+            if let Some(doc) = facts.mini_doc {
+                account.handle = doc.handle;
+                account.pds_url = Some(doc.pds);
+                account.signing_key = Some(doc.signing_key)
             }
             if let Some(profile) = facts.profile {
                 account.profile = profile;
@@ -285,7 +283,8 @@ fn now() -> i64 {
 mod tests {
     use store::Lane;
     use types::{
-        AppviewVerification, Datetime, Handle, Job, Profile, SelfLabels, VerificationState,
+        AppviewVerification, Datetime, Handle, Job, MiniDoc, PdsUrl, Profile, SelfLabels,
+        SigningKey, VerificationState,
     };
 
     use super::*;
@@ -314,10 +313,17 @@ mod tests {
         Did::try_from(format!("did:plc:{name}")).unwrap()
     }
 
-    fn handle(name: &str) -> Facts {
-        let handle = Handle::try_from(format!("{name}.test")).unwrap();
+    fn mini_doc(name: &str) -> Facts {
+        let handle = Handle::try_from(format!("{name}.test")).ok();
+        let signing_key = SigningKey("some_string".to_owned());
+        let pds = PdsUrl::try_from("https://pds.cove.town".to_owned()).unwrap();
+        let doc = MiniDoc {
+            handle,
+            signing_key,
+            pds,
+        };
         Facts {
-            handle: Some(HandleFact::Resolved(handle)),
+            mini_doc: Some(doc),
             ..Facts::default()
         }
     }
@@ -345,6 +351,21 @@ mod tests {
                 display_name: Some(name.to_owned()),
                 ..Profile::default()
             }),
+            ..Facts::default()
+        }
+    }
+
+    fn no_handle() -> Facts {
+        let handle = None;
+        let signing_key = SigningKey("some_string".to_owned());
+        let pds = PdsUrl::try_from("https://pds.cove.town".to_owned()).unwrap();
+        let doc = MiniDoc {
+            handle,
+            signing_key,
+            pds,
+        };
+        Facts {
+            mini_doc: Some(doc),
             ..Facts::default()
         }
     }
@@ -442,10 +463,21 @@ mod tests {
     }
 
     #[test]
+    fn refreshed_account_includes_pds_and_signing_key() {
+        let mut fixture = fixture();
+
+        fixture.fetched("a", mini_doc("alice"));
+
+        let account = fixture.store.account(&did("a")).unwrap().unwrap();
+        assert!(account.pds_url.is_some());
+        assert!(account.signing_key.is_some());
+    }
+
+    #[test]
     fn an_account_with_a_handle_becomes_searchable() {
         let mut fixture = fixture();
 
-        fixture.fetched("a", handle("alice"));
+        fixture.fetched("a", mini_doc("alice"));
 
         assert_eq!(fixture.found("ali"), ["alice.test"]);
     }
@@ -461,15 +493,11 @@ mod tests {
     }
 
     #[test]
-    fn an_invalid_handle_clears_the_handle() {
+    fn a_missing_handle_clears_the_handle() {
         let mut fixture = fixture();
-        fixture.fetched("a", handle("alice"));
+        let fetched = mini_doc("alice").or(named("Old Name"));
 
-        let invalid = Facts {
-            handle: Some(HandleFact::Invalid),
-            ..Facts::default()
-        };
-        fixture.fetched("a", invalid);
+        fixture.refresh("a", no_handle(), vec![answer("a", fetched)]);
 
         assert!(fixture.found("ali").is_empty());
     }
@@ -477,7 +505,7 @@ mod tests {
     #[test]
     fn what_the_trigger_saw_wins_over_what_was_fetched() {
         let mut fixture = fixture();
-        let fetched = handle("alice").or(named("Old Name"));
+        let fetched = mini_doc("alice").or(named("Old Name"));
 
         fixture.refresh("a", named("New Name"), vec![answer("a", fetched)]);
 
@@ -488,7 +516,7 @@ mod tests {
     #[test]
     fn deactivating_hides_an_account_and_reactivating_restores_it() {
         let mut fixture = fixture();
-        fixture.fetched("a", handle("alice"));
+        fixture.fetched("a", mini_doc("alice"));
 
         fixture.seen("a", status(Status::Inactive));
         assert!(fixture.found("ali").is_empty());
@@ -500,10 +528,10 @@ mod tests {
     #[test]
     fn a_deleted_account_is_blanked_and_a_later_job_does_not_bring_it_back() {
         let mut fixture = fixture();
-        fixture.fetched("a", handle("alice"));
+        fixture.fetched("a", mini_doc("alice"));
 
         fixture.seen("a", status(Status::Deleted));
-        fixture.fetched("a", handle("alice"));
+        fixture.fetched("a", mini_doc("alice"));
 
         let account = fixture.store.account(&did("a")).unwrap().unwrap();
         assert_eq!(account.handle, None);
@@ -513,8 +541,8 @@ mod tests {
     #[test]
     fn more_followers_rank_an_account_higher() {
         let mut fixture = fixture();
-        fixture.fetched("a", handle("alice"));
-        fixture.fetched("b", handle("alicia"));
+        fixture.fetched("a", mini_doc("alice"));
+        fixture.fetched("b", mini_doc("alicia"));
 
         fixture.fetched("b", followers(500));
 
@@ -525,7 +553,7 @@ mod tests {
     fn replaying_the_same_job_gives_the_same_result() {
         let mut fixture = fixture();
         for _ in 0..2 {
-            fixture.fetched("a", handle("alice").or(followers(5)));
+            fixture.fetched("a", mini_doc("alice").or(followers(5)));
         }
 
         assert_eq!(fixture.found("ali"), ["alice.test"]);
@@ -535,7 +563,7 @@ mod tests {
     fn a_job_leaves_the_queue_once_every_source_answered() {
         let mut fixture = fixture();
 
-        fixture.fetched("a", handle("alice"));
+        fixture.fetched("a", mini_doc("alice"));
 
         assert_eq!(fixture.store.queue_depth(Lane::Live), 0);
         assert!(fixture.refreshed_at("a") > 0);
@@ -544,7 +572,7 @@ mod tests {
     #[test]
     fn a_job_with_a_failed_source_keeps_what_was_learned_and_still_ends() {
         let mut fixture = fixture();
-        let fetched = vec![answer("a", handle("alice")), failure("a")];
+        let fetched = vec![answer("a", mini_doc("alice")), failure("a")];
 
         fixture.refresh("a", named("Alice"), fetched);
 
@@ -556,7 +584,7 @@ mod tests {
     #[test]
     fn rebuild_restores_the_index_from_the_store() {
         let mut fixture = fixture();
-        fixture.fetched("a", handle("alice"));
+        fixture.fetched("a", mini_doc("alice"));
 
         let reader = fixture.reader.clone();
         fixture.writer.rebuild().unwrap();
@@ -567,11 +595,11 @@ mod tests {
     #[test]
     fn changes_made_during_a_rebuild_are_kept() {
         let mut fixture = fixture();
-        fixture.fetched("a", handle("alice"));
+        fixture.fetched("a", mini_doc("alice"));
 
         fixture.writer.start_rebuild().unwrap();
         fixture.seen("a", status(Status::Deleted));
-        fixture.fetched("b", handle("bob"));
+        fixture.fetched("b", mini_doc("bob"));
         fixture.writer.rebuild_step().unwrap();
 
         assert!(fixture.writer.rebuild.is_none());
@@ -592,7 +620,7 @@ mod tests {
             enrichment: Some(enrichment.clone()),
             ..Facts::default()
         };
-        fixture.fetched("ann", handle("ann"));
+        fixture.fetched("ann", mini_doc("ann"));
         fixture
             .store
             .put_enrichment(&did("ann"), &enrichment, created)
@@ -618,7 +646,7 @@ mod tests {
     #[test]
     fn a_label_from_the_feed_shows_on_the_account_until_it_is_withdrawn() {
         let mut fixture = fixture();
-        fixture.fetched("a", handle("a"));
+        fixture.fetched("a", mini_doc("a"));
 
         fixture.feed("a", issued(label("spam")));
         let found = fixture.reader.search("a.test", 1).unwrap();
@@ -636,7 +664,7 @@ mod tests {
         fixture.feed("a", issued(label("spam")));
         assert!(fixture.store.account(&did("a")).unwrap().is_none());
 
-        fixture.fetched("a", handle("a"));
+        fixture.fetched("a", mini_doc("a"));
         let found = fixture.reader.search("a.test", 1).unwrap();
         assert_eq!(found[0].labels, [label("spam")]);
     }
@@ -654,7 +682,7 @@ mod tests {
                 self_labels: Some(self_labels.clone()),
                 ..Profile::default()
             }),
-            ..handle("a")
+            ..mini_doc("a")
         };
         fixture.feed("a", issued(label("spam")));
 
@@ -668,7 +696,7 @@ mod tests {
     #[test]
     fn a_verified_account_with_a_filtered_handle_is_searchable() {
         let mut fixture = fixture();
-        fixture.fetched("coons", handle("coons"));
+        fixture.fetched("coons", mini_doc("coons"));
         assert!(fixture.found("coons").is_empty());
         let state = VerificationState {
             verifications: Vec::new(),

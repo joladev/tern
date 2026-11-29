@@ -1,6 +1,9 @@
 default:
     @just --list
 
+check *args:
+    cargo check --workspace {{args}}
+
 test *args:
     cargo nextest run --workspace --exclude integration {{args}}
 

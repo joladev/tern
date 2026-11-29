@@ -17,7 +17,16 @@ pub(crate) trait Stored: Serialize + DeserializeOwned {
     }
 }
 
-impl Stored for Account {}
+impl Stored for Account {
+    const VERSION: u8 = 2;
+
+    fn number_of_fields_added_since(version: u8) -> Option<usize> {
+        match version {
+            1 => Some(2),
+            _ => None,
+        }
+    }
+}
 impl Stored for EnrichmentRow {}
 impl Stored for Vec<LabelRecord> {}
 impl Stored for Job {}
@@ -50,6 +59,7 @@ mod tests {
     use serde::Deserialize;
 
     use super::*;
+    use types::{AppviewVerification, Handle, Profile};
 
     #[derive(Debug, Deserialize, PartialEq, Serialize)]
     struct Before {
@@ -103,5 +113,23 @@ mod tests {
             refused,
             Error::UnsupportedVersion { version: 2, .. }
         ));
+    }
+
+    #[test]
+    fn an_account_row_without_new_fields_can_be_read() {
+        let handle = Handle::try_from("alice.test".to_owned()).ok();
+        let old = (
+            &handle,
+            Profile::default(),
+            true,
+            None::<AppviewVerification>,
+        );
+        let row = [vec![1], postcard::to_stdvec(&old).unwrap()].concat();
+
+        let account = Account {
+            handle,
+            ..Account::default()
+        };
+        assert_eq!(decode::<Account>(&row).unwrap(), account);
     }
 }

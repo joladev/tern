@@ -449,6 +449,7 @@ impl From<JobKind> for Facts {
                 status: Some(status),
                 ..Facts::default()
             },
+            JobKind::IdentityUpdate => Facts::default(),
         }
     }
 }
@@ -465,6 +466,7 @@ pub enum JobKind {
     Refresh,
     ProfileUpdate(Profile),
     AccountUpdate(Status),
+    IdentityUpdate,
 }
 
 #[derive(Debug, Default, PartialEq)]

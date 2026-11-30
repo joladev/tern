@@ -3,7 +3,9 @@ use std::collections::HashMap;
 use appview::{Client, MAX_ACCOUNTS_PER_CALL, ProfileView};
 use futures_util::future::BoxFuture;
 use futures_util::stream::{self, StreamExt};
-use types::{Did, Enrichment, Facts, Fetched};
+use types::{Did, Enrichment, Facts, Fetched, Job};
+
+use crate::sources::distinct_dids;
 
 use super::Source;
 
@@ -17,8 +19,9 @@ impl Source for Appview {
         "appview"
     }
 
-    fn fetch<'a>(&'a self, dids: &'a [Did]) -> BoxFuture<'a, Fetched> {
-        Box::pin(self.facts(dids))
+    fn fetch<'a>(&'a self, jobs: &'a [&Job]) -> BoxFuture<'a, Fetched> {
+        let dids = distinct_dids(jobs);
+        Box::pin(async move { self.facts(&dids).await })
     }
 }
 

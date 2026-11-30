@@ -6,7 +6,7 @@ use futures_util::future::join_all;
 use store::{Lane, Queued, Store};
 use tokio::sync::mpsc;
 use tokio::time::sleep;
-use types::{Did, Fetched};
+use types::{Fetched, Job};
 
 use crate::sources::Source;
 use crate::writer::Round;
@@ -36,14 +36,17 @@ impl Refresh {
         }
     }
 
-    async fn round(&self, jobs: Vec<Queued>) -> Round {
-        let dids = distinct_dids(&jobs);
+    async fn round(&self, queued: Vec<Queued>) -> Round {
+        let jobs: Vec<&Job> = queued.iter().map(|queued| &queued.job).collect();
         let asked = self
             .sources
             .iter()
-            .map(|source| ask(source.as_ref(), &dids));
+            .map(|source| ask(source.as_ref(), &jobs));
         let fetched = join_all(asked).await;
-        Round { jobs, fetched }
+        Round {
+            jobs: queued,
+            fetched,
+        }
     }
 
     fn record_depth(&self) {
@@ -54,9 +57,9 @@ impl Refresh {
     }
 }
 
-async fn ask(source: &dyn Source, dids: &[Did]) -> Fetched {
+async fn ask(source: &dyn Source, jobs: &[&Job]) -> Fetched {
     let start = Instant::now();
-    let fetched = source.fetch(dids).await;
+    let fetched = source.fetch(jobs).await;
     metrics::histogram!("tern_source_fetch_seconds", "source" => source.name())
         .record(start.elapsed());
     metrics::counter!("tern_source_failures_total", "source" => source.name())
@@ -64,17 +67,10 @@ async fn ask(source: &dyn Source, dids: &[Did]) -> Fetched {
     fetched
 }
 
-fn distinct_dids(jobs: &[Queued]) -> Vec<Did> {
-    let mut dids: Vec<Did> = jobs.iter().map(|queued| queued.job.did.clone()).collect();
-    dids.sort();
-    dids.dedup();
-    dids
-}
-
 #[cfg(test)]
 mod tests {
     use futures_util::future::BoxFuture;
-    use types::{Facts, Job, JobKind, Profile};
+    use types::{Did, Facts, Job, JobKind, Profile};
 
     use super::*;
 
@@ -85,7 +81,7 @@ mod tests {
             "naming"
         }
 
-        fn fetch<'a>(&'a self, dids: &'a [Did]) -> BoxFuture<'a, Fetched> {
+        fn fetch<'a>(&'a self, jobs: &'a [&Job]) -> BoxFuture<'a, Fetched> {
             let facts = Facts {
                 profile: Some(Profile {
                     display_name: Some(self.0.to_owned()),
@@ -93,7 +89,7 @@ mod tests {
                 }),
                 ..Facts::default()
             };
-            let facts = dids.iter().map(|did| (did.clone(), facts.clone()));
+            let facts = jobs.iter().map(|job| (job.did.clone(), facts.clone()));
             let fetched = Fetched {
                 facts: facts.collect(),
                 failed: Vec::new(),
@@ -107,7 +103,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_round_checks_every_source_once_for_each_account() {
+    async fn check_every_source() {
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(Store::open(dir.path()).unwrap());
         let (writer, _inbox) = mpsc::channel(1);
@@ -127,6 +123,5 @@ mod tests {
 
         assert_eq!(round.jobs.len(), 3);
         assert_eq!(round.fetched.len(), 2);
-        assert_eq!(round.fetched[0].facts.len(), 2);
     }
 }

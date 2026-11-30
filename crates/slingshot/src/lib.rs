@@ -40,11 +40,20 @@ impl Client {
         Client { http, base_url }
     }
 
-    pub async fn resolve_mini_doc(&self, did: &Did) -> Result<Option<MiniDoc>, Error> {
+    pub async fn resolve_mini_doc(
+        &self,
+        did: &Did,
+        force_resolve: bool,
+    ) -> Result<Option<MiniDoc>, Error> {
+        let query = [
+            ("identifier", did.as_str()),
+            ("force_resolve", &force_resolve.to_string()),
+        ];
+
         let response = self
             .http
             .get(format!("{}{RESOLVE_PATH}", self.base_url))
-            .query(&[("identifier", did.as_str())])
+            .query(&query)
             .send()
             .await
             .map_err(Error::Request)?;

@@ -30,7 +30,7 @@ impl Jetstream {
 
 fn seen(kind: EventKind) -> JobKind {
     match kind {
-        EventKind::Identity => JobKind::Refresh,
+        EventKind::Identity => JobKind::IdentityUpdate,
         EventKind::Profile(profile) => JobKind::ProfileUpdate(profile),
         EventKind::Status { active: true } => JobKind::AccountUpdate(Status::Active),
         EventKind::Status { active: false } => JobKind::AccountUpdate(Status::Inactive),
@@ -66,7 +66,7 @@ mod tests {
             ..Profile::default()
         };
 
-        assert_eq!(seen(EventKind::Identity), JobKind::Refresh);
+        assert_eq!(seen(EventKind::Identity), JobKind::IdentityUpdate);
         assert_eq!(
             seen(EventKind::Profile(profile.clone())),
             JobKind::ProfileUpdate(profile)

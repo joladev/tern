@@ -7,6 +7,7 @@ const GET_RECORD_PATH: &str = "/xrpc/com.atproto.repo.getRecord";
 const PROFILE_COLLECTION: &str = "app.bsky.actor.profile";
 const PROFILE_RKEY: &str = "self";
 const RECORD_NOT_FOUND: &str = "RecordNotFound";
+const REPO_NOT_FOUND: &str = "Could not find repo";
 
 #[derive(Clone)]
 pub struct Client {
@@ -33,6 +34,7 @@ struct Record {
 #[derive(Deserialize)]
 struct Failure {
     error: String,
+    message: String,
 }
 
 impl Client {
@@ -68,7 +70,7 @@ impl Client {
         Ok(Some(doc))
     }
 
-    pub async fn profile(&self, did: &Did) -> Result<Profile, Error> {
+    pub async fn profile(&self, did: &Did) -> Result<Option<Profile>, Error> {
         let response = self
             .http
             .get(format!("{}{GET_RECORD_PATH}", self.base_url))
@@ -84,20 +86,26 @@ impl Client {
         match response.status() {
             StatusCode::OK => {
                 let record: Record = response.json().await.map_err(Error::Body)?;
-                Ok(Profile::from_record(record.value, record.cid))
+                Ok(Some(Profile::from_record(record.value, record.cid)))
             }
             StatusCode::BAD_REQUEST => {
                 let failure: Failure = response.json().await.map_err(Error::Body)?;
-                profile_without_record(&failure)
+                handle_error(&failure)
             }
             status => Err(Error::Status(status)),
         }
     }
 }
 
-fn profile_without_record(failure: &Failure) -> Result<Profile, Error> {
+fn handle_error(failure: &Failure) -> Result<Option<Profile>, Error> {
     if failure.error == RECORD_NOT_FOUND {
-        return Ok(Profile::default());
+        // If the error is specifically record not found, it means
+        // we're confident the profile doesn't exist, in which
+        // case we should wipe our own version of it if we have one.
+        return Ok(Some(Profile::default()));
+    }
+    if failure.message.contains(REPO_NOT_FOUND) {
+        return Ok(None);
     }
     Err(Error::Status(StatusCode::BAD_REQUEST))
 }
@@ -132,15 +140,14 @@ mod tests {
     fn an_account_without_a_profile_record_has_an_empty_profile() {
         let missing = Failure {
             error: RECORD_NOT_FOUND.to_owned(),
+            message: "Upstream bad request: Could not locate record: at://did:plc:6vnmgl2ldl3vzyytm2i3c4ss/app.bsky.actor.profile/self".to_owned(),
         };
-        assert_eq!(
-            profile_without_record(&missing).unwrap(),
-            Profile::default()
-        );
+        assert_eq!(handle_error(&missing).unwrap(), Some(Profile::default()));
 
         let other = Failure {
             error: "InvalidRequest".to_owned(),
+            message: "Something went wrong".to_owned(),
         };
-        assert!(profile_without_record(&other).is_err());
+        assert!(handle_error(&other).is_err());
     }
 }

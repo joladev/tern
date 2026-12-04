@@ -98,9 +98,9 @@ fn mini_doc_facts(mini_doc: Option<MiniDoc>) -> Facts {
     }
 }
 
-fn profile_facts(profile: Profile) -> Facts {
+fn profile_facts(profile: Option<Profile>) -> Facts {
     Facts {
-        profile: Some(profile),
+        profile,
         ..Facts::default()
     }
 }

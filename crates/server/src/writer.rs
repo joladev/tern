@@ -6,7 +6,9 @@ use search::Actor;
 use store::{Queued, Store};
 use tokio::sync::mpsc;
 use tokio::task::block_in_place;
-use types::{Account, Did, Enrichment, Facts, Fetched, Label, LabelJob, LabelRecord, Status};
+use types::{
+    Account, Did, Enrichment, Facts, Fetched, Label, LabelJob, LabelRecord, ProfileChange, Status,
+};
 
 use crate::score;
 
@@ -197,8 +199,14 @@ impl Writer {
                 account.pds_url = Some(doc.pds);
                 account.signing_key = Some(doc.signing_key)
             }
-            if let Some(profile) = facts.profile {
-                account.profile = profile;
+            match facts.profile {
+                Some(ProfileChange::Found(profile)) => {
+                    account.profile = Some(profile);
+                }
+                Some(ProfileChange::Removed) => {
+                    account.profile = None;
+                }
+                None => {}
             }
             if let Some(verification) = facts.verification {
                 account.verification = verification;
@@ -236,14 +244,17 @@ impl Writer {
         now: i64,
     ) -> Option<(Actor, u64)> {
         let handle = account.searchable_handle()?;
-        if let Some(self_labels) = &account.profile.self_labels {
+        let profile = account.profile.as_ref();
+        if let Some(profile) = profile
+            && let Some(self_labels) = profile.self_labels.clone()
+        {
             labels.extend(self_labels.labels(did));
         }
         let actor = Actor {
             did: did.clone(),
             handle: handle.clone(),
-            display_name: account.profile.display_name.clone(),
-            avatar_cid: account.profile.avatar_cid.clone(),
+            display_name: profile.and_then(|profile| profile.display_name.clone()),
+            avatar_cid: profile.and_then(|profile| profile.avatar_cid.clone()),
             labels,
             created_at: enrichment.created_at.clone(),
             verification: account.current_verification().cloned(),
@@ -344,10 +355,10 @@ mod tests {
 
     fn named(name: &str) -> Facts {
         Facts {
-            profile: Some(Profile {
+            profile: Some(ProfileChange::Found(Profile {
                 display_name: Some(name.to_owned()),
                 ..Profile::default()
-            }),
+            })),
             ..Facts::default()
         }
     }
@@ -684,10 +695,10 @@ mod tests {
             created_at: None,
         };
         let profile = Facts {
-            profile: Some(Profile {
+            profile: Some(ProfileChange::Found(Profile {
                 self_labels: Some(self_labels.clone()),
                 ..Profile::default()
-            }),
+            })),
             ..mini_doc("a")
         };
         fixture.feed("a", issued(label("spam")));

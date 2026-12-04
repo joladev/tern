@@ -8,7 +8,7 @@ use types::{Account, Did, Job, JobKind, LabelJob, LabelRecord};
 use crate::snapshots::Snapshotted;
 use crate::{BackfillProgress, EnrichmentRow, Error};
 
-use versions::JobV1;
+use versions::{AccountV2, JobV1};
 
 pub(crate) trait Stored: Snapshotted + Serialize + DeserializeOwned {
     const VERSION: u8 = 1;
@@ -20,10 +20,29 @@ pub(crate) trait Stored: Snapshotted + Serialize + DeserializeOwned {
 
 impl Stored for Vec<LabelRecord> {}
 impl Stored for Account {
-    const VERSION: u8 = 2;
+    const VERSION: u8 = 3;
 
     fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, Error> {
         match version {
+            2 => {
+                let old: AccountV2 = postcard::from_bytes(row)?;
+                let profile = if old.profile.avatar_cid.is_none()
+                    && old.profile.display_name.is_none()
+                    && old.profile.self_labels.is_none()
+                {
+                    None
+                } else {
+                    Some(old.profile)
+                };
+                Ok(postcard::to_stdvec(&Account {
+                    handle: old.handle,
+                    active: old.active,
+                    verification: old.verification,
+                    pds_url: old.pds_url,
+                    signing_key: old.signing_key,
+                    profile,
+                })?)
+            }
             1 => Ok(add_fields(row, 2)),
             _ => Err(unsupported::<Self>(version)),
         }

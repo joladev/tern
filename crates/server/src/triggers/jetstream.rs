@@ -3,7 +3,7 @@ use std::sync::Arc;
 use jetstream::{Event, EventKind, Subscription};
 use jiff::Timestamp;
 use store::{Lane, Position, Store};
-use types::{Job, JobKind, Status};
+use types::{Job, JobKind, ProfileChange, Status};
 
 pub struct Jetstream {
     pub subscription: Subscription,
@@ -31,7 +31,8 @@ impl Jetstream {
 fn seen(kind: EventKind) -> JobKind {
     match kind {
         EventKind::Identity => JobKind::IdentityUpdate,
-        EventKind::Profile(profile) => JobKind::ProfileUpdate(profile),
+        EventKind::Profile(ProfileChange::Found(profile)) => JobKind::ProfileUpdate(profile),
+        EventKind::Profile(ProfileChange::Removed) => JobKind::ProfileRemoved,
         EventKind::Status { active: true } => JobKind::AccountUpdate(Status::Active),
         EventKind::Status { active: false } => JobKind::AccountUpdate(Status::Inactive),
         EventKind::Deleted => JobKind::AccountUpdate(Status::Deleted),
@@ -68,7 +69,7 @@ mod tests {
 
         assert_eq!(seen(EventKind::Identity), JobKind::IdentityUpdate);
         assert_eq!(
-            seen(EventKind::Profile(profile.clone())),
+            seen(EventKind::Profile(ProfileChange::Found(profile.clone()))),
             JobKind::ProfileUpdate(profile)
         );
         assert_eq!(

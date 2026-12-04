@@ -185,7 +185,7 @@ pub enum ParseError {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Account {
     pub handle: Option<Handle>,
-    pub profile: Profile,
+    pub profile: Option<Profile>,
     pub active: bool,
     pub verification: Option<AppviewVerification>,
     pub pds_url: Option<PdsUrl>,
@@ -196,7 +196,7 @@ impl Default for Account {
     fn default() -> Account {
         Account {
             handle: None,
-            profile: Profile::default(),
+            profile: None,
             active: true,
             verification: None,
             pds_url: None,
@@ -212,10 +212,14 @@ impl Account {
         })
     }
 
+    pub fn display_name(&self) -> Option<&str> {
+        self.profile.as_ref()?.display_name.as_deref()
+    }
+
     pub fn current_verification(&self) -> Option<&VerificationState> {
         let verification = self.verification.as_ref()?;
         let unchanged = verification.handle == self.handle
-            && verification.display_name == self.profile.display_name;
+            && verification.display_name.as_deref() == self.display_name();
         unchanged.then_some(&verification.state)
     }
 
@@ -416,10 +420,16 @@ pub enum Status {
     Deleted,
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub enum ProfileChange {
+    Found(Profile),
+    Removed,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct Facts {
     pub mini_doc: Option<MiniDoc>,
-    pub profile: Option<Profile>,
+    pub profile: Option<ProfileChange>,
     pub status: Option<Status>,
     pub enrichment: Option<Enrichment>,
     pub verification: Option<Option<AppviewVerification>>,
@@ -442,7 +452,7 @@ impl From<JobKind> for Facts {
         match kind {
             JobKind::Refresh => Facts::default(),
             JobKind::ProfileUpdate(profile) => Facts {
-                profile: Some(profile),
+                profile: Some(ProfileChange::Found(profile)),
                 ..Facts::default()
             },
             JobKind::AccountUpdate(status) => Facts {
@@ -450,6 +460,10 @@ impl From<JobKind> for Facts {
                 ..Facts::default()
             },
             JobKind::IdentityUpdate => Facts::default(),
+            JobKind::ProfileRemoved => Facts {
+                profile: Some(ProfileChange::Removed),
+                ..Facts::default()
+            },
         }
     }
 }
@@ -467,6 +481,7 @@ pub enum JobKind {
     ProfileUpdate(Profile),
     AccountUpdate(Status),
     IdentityUpdate,
+    ProfileRemoved,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -567,7 +582,12 @@ mod tests {
         };
         assert!(account.searchable_handle().is_some());
 
-        account.profile.display_name = Some("Someone Else".to_owned());
+        account.profile = Some(Profile {
+            display_name: Some("Someone Else".to_owned()),
+            avatar_cid: None,
+            self_labels: None,
+        });
+
         assert!(account.current_verification().is_none());
         assert!(account.searchable_handle().is_none());
     }

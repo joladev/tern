@@ -4,7 +4,7 @@ use std::time::Instant;
 use futures_util::future::BoxFuture;
 use futures_util::stream::{self, StreamExt};
 use slingshot::{Client, Error, ProfileResult};
-use types::{Did, Facts, Fetched, Job, JobKind, MiniDoc, Profile};
+use types::{Did, Facts, Fetched, Job, JobKind, MiniDoc, ProfileChange};
 
 use crate::sources::distinct_dids;
 
@@ -100,8 +100,8 @@ fn mini_doc_facts(mini_doc: Option<MiniDoc>) -> Facts {
 
 fn profile_facts(profile_result: ProfileResult) -> Facts {
     let profile = match profile_result {
-        ProfileResult::Found(profile) => Some(profile),
-        ProfileResult::NoRecord => Some(Profile::default()),
+        ProfileResult::Found(profile) => Some(ProfileChange::Found(profile)),
+        ProfileResult::NoRecord => Some(ProfileChange::Removed),
         ProfileResult::NoData => None,
     };
 

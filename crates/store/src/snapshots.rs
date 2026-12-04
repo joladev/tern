@@ -60,7 +60,14 @@ impl Snapshot {
             version: T::VERSION,
             bytes: codec::encode(&T::sample())?,
             #[cfg(test)]
-            decodes: |bytes| codec::decode::<T>(bytes).is_ok(),
+            decodes: |bytes| {
+                let Ok(row) = codec::decode::<T>(bytes) else {
+                    return false;
+                };
+                let converted = codec::encode(&row).ok();
+                let expected = codec::encode(&T::sample()).ok();
+                converted == expected
+            },
         })
     }
 
@@ -122,7 +129,7 @@ fn account() -> Account {
     };
     Account {
         handle: Some(handle.clone()),
-        profile: profile(),
+        profile: Some(profile()),
         active: true,
         verification: Some(AppviewVerification {
             handle: Some(handle),

@@ -70,7 +70,7 @@ async fn ask(source: &dyn Source, jobs: &[&Job]) -> Fetched {
 #[cfg(test)]
 mod tests {
     use futures_util::future::BoxFuture;
-    use types::{Did, Facts, Job, JobKind, Profile};
+    use types::{Did, Facts, Job, JobKind, Profile, ProfileChange};
 
     use super::*;
 
@@ -83,10 +83,10 @@ mod tests {
 
         fn fetch<'a>(&'a self, jobs: &'a [&Job]) -> BoxFuture<'a, Fetched> {
             let facts = Facts {
-                profile: Some(Profile {
+                profile: Some(ProfileChange::Found(Profile {
                     display_name: Some(self.0.to_owned()),
                     ..Profile::default()
-                }),
+                })),
                 ..Facts::default()
             };
             let facts = jobs.iter().map(|job| (job.did.clone(), facts.clone()));

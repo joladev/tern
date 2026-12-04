@@ -1,5 +1,5 @@
 use serde::Deserialize;
-use types::{Did, Profile, ProfileRecord};
+use types::{Did, Profile, ProfileChange, ProfileRecord};
 
 const PROFILE_COLLECTION: &str = "app.bsky.actor.profile";
 const PROFILE_RKEY: &str = "self";
@@ -23,7 +23,7 @@ pub struct Event {
 #[derive(Debug, PartialEq)]
 pub enum EventKind {
     Identity,
-    Profile(Profile),
+    Profile(ProfileChange),
     Status { active: bool },
     Deleted,
 }
@@ -97,12 +97,18 @@ impl Frame {
                 cid,
                 record,
                 rkey,
-            } if collection == PROFILE_COLLECTION && rkey == PROFILE_RKEY => {
-                let profile = record
-                    .map(|record| Profile::from_record(record, cid))
-                    .unwrap_or_default();
-                event(seq, did, &time, EventKind::Profile(profile))
-            }
+            } if collection == PROFILE_COLLECTION && rkey == PROFILE_RKEY => match record {
+                Some(record) => {
+                    let profile = Profile::from_record(record, cid);
+                    event(
+                        seq,
+                        did,
+                        &time,
+                        EventKind::Profile(ProfileChange::Found(profile)),
+                    )
+                }
+                None => event(seq, did, &time, EventKind::Profile(ProfileChange::Removed)),
+            },
             Payload::Commit { .. } | Payload::Other => {
                 return Ok(Frame::Ignored);
             }
@@ -175,7 +181,7 @@ mod tests {
             avatar_cid: Some("bafkrei".to_owned()),
             self_labels: Some(self_labels),
         };
-        let kind = EventKind::Profile(profile);
+        let kind = EventKind::Profile(ProfileChange::Found(profile));
         assert_eq!(frame, event(7, did(), "t", kind));
     }
 
@@ -195,7 +201,7 @@ mod tests {
             avatar_cid: Some("bafkreilegacy".to_owned()),
             ..Profile::default()
         };
-        let kind = EventKind::Profile(profile);
+        let kind = EventKind::Profile(ProfileChange::Found(profile));
         assert_eq!(frame, event(7, did(), "t", kind));
     }
 
@@ -210,7 +216,7 @@ mod tests {
         )
         .unwrap();
 
-        let kind = EventKind::Profile(Profile::default());
+        let kind = EventKind::Profile(ProfileChange::Removed);
         assert_eq!(frame, event(8, did(), "t", kind));
     }
 

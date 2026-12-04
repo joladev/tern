@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
-use types::{AppviewVerification, Did, Enrichment, MiniDoc, Profile, Status};
+use types::{
+    AppviewVerification, Did, Enrichment, Handle, MiniDoc, PdsUrl, Profile, SigningKey, Status,
+};
 
 // This file lists out types that have been superseded by newer
 // versions, and then moved here with a `V{N}` suffix, in order to
@@ -27,4 +29,14 @@ pub(super) struct FactsV1 {
     pub status: Option<Status>,
     pub enrichment: Option<Enrichment>,
     pub verification: Option<Option<AppviewVerification>>,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+pub struct AccountV2 {
+    pub handle: Option<Handle>,
+    pub profile: Profile,
+    pub active: bool,
+    pub verification: Option<AppviewVerification>,
+    pub pds_url: Option<PdsUrl>,
+    pub signing_key: Option<SigningKey>,
 }

@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use appview::{Client, MAX_ACCOUNTS_PER_CALL, ProfileView};
 use futures_util::future::BoxFuture;
 use futures_util::stream::{self, StreamExt};
-use types::{Did, Enrichment, Facts, Fetched, Job};
+use types::{Did, Enrichment, Facts, Fetched, Job, VerificationChange};
 
 use crate::sources::distinct_dids;
 
@@ -57,11 +57,17 @@ fn facts_for(dids: &[Did], views: Vec<ProfileView>) -> HashMap<Did, Facts> {
     dids.iter()
         .map(|did| {
             let facts = match views.remove(did) {
-                Some(view) => Facts {
-                    enrichment: Some(view.enrichment),
-                    verification: Some(view.verification),
-                    ..Facts::default()
-                },
+                Some(view) => {
+                    let verification = match view.verification {
+                        Some(verification) => VerificationChange::Found(verification),
+                        None => VerificationChange::Removed,
+                    };
+                    Facts {
+                        enrichment: Some(view.enrichment),
+                        verification: Some(verification),
+                        ..Facts::default()
+                    }
+                }
                 None => Facts {
                     enrichment: Some(Enrichment::default()),
                     ..Facts::default()
@@ -96,7 +102,7 @@ mod tests {
 
         let known_facts = Facts {
             enrichment: Some(known.enrichment),
-            verification: Some(None),
+            verification: Some(VerificationChange::Removed),
             ..Facts::default()
         };
         let unknown_facts = Facts {

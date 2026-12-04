@@ -426,13 +426,19 @@ pub enum ProfileChange {
     Removed,
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub enum VerificationChange {
+    Found(AppviewVerification),
+    Removed,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct Facts {
     pub mini_doc: Option<MiniDoc>,
     pub profile: Option<ProfileChange>,
     pub status: Option<Status>,
     pub enrichment: Option<Enrichment>,
-    pub verification: Option<Option<AppviewVerification>>,
+    pub verification: Option<VerificationChange>,
 }
 
 impl Facts {

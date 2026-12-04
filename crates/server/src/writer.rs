@@ -8,6 +8,7 @@ use tokio::sync::mpsc;
 use tokio::task::block_in_place;
 use types::{
     Account, Did, Enrichment, Facts, Fetched, Label, LabelJob, LabelRecord, ProfileChange, Status,
+    VerificationChange,
 };
 
 use crate::score;
@@ -208,8 +209,14 @@ impl Writer {
                 }
                 None => {}
             }
-            if let Some(verification) = facts.verification {
-                account.verification = verification;
+            match facts.verification {
+                Some(VerificationChange::Found(verification)) => {
+                    account.verification = Some(verification);
+                }
+                Some(VerificationChange::Removed) => {
+                    account.verification = None;
+                }
+                None => {}
             }
             let enrichment = match facts.enrichment {
                 Some(enrichment) => enrichment,
@@ -726,7 +733,7 @@ mod tests {
             state: state.clone(),
         };
         let verified = Facts {
-            verification: Some(Some(verification)),
+            verification: Some(VerificationChange::Found(verification)),
             ..Facts::default()
         };
 

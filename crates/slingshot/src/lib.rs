@@ -7,7 +7,6 @@ const GET_RECORD_PATH: &str = "/xrpc/com.atproto.repo.getRecord";
 const PROFILE_COLLECTION: &str = "app.bsky.actor.profile";
 const PROFILE_RKEY: &str = "self";
 const RECORD_NOT_FOUND: &str = "RecordNotFound";
-const REPO_NOT_FOUND: &str = "Could not find repo";
 
 #[derive(Clone)]
 pub struct Client {
@@ -34,7 +33,27 @@ struct Record {
 #[derive(Deserialize)]
 struct Failure {
     error: String,
-    message: String,
+}
+
+/// While miniDoc is a simple Option<MiniDoc>, profile needs to
+/// be able to express three states:
+///
+/// * The profile record was found.
+/// * The profile record was not found.
+/// * The profile record _does not exist_.
+///
+/// The second state covers cases where the account doesn't exist
+/// or is not in cache, or Slingshot is unable to fetch it, but the
+/// third state means that the use explicitly does not have a profile
+/// record. We care about this since if the user deleted their profile
+/// record we should delete our copy too. Tern picks up deletion events
+/// on the Jetstream, but if for some reason we miss one, this lets
+/// us self-repair.
+#[derive(Debug, PartialEq)]
+pub enum ProfileResult {
+    Found(Profile),
+    NoRecord,
+    NoData,
 }
 
 impl Client {
@@ -70,7 +89,7 @@ impl Client {
         Ok(Some(doc))
     }
 
-    pub async fn profile(&self, did: &Did) -> Result<Option<Profile>, Error> {
+    pub async fn profile(&self, did: &Did) -> Result<ProfileResult, Error> {
         let response = self
             .http
             .get(format!("{}{GET_RECORD_PATH}", self.base_url))
@@ -86,28 +105,28 @@ impl Client {
         match response.status() {
             StatusCode::OK => {
                 let record: Record = response.json().await.map_err(Error::Body)?;
-                Ok(Some(Profile::from_record(record.value, record.cid)))
+                Ok(ProfileResult::Found(Profile::from_record(
+                    record.value,
+                    record.cid,
+                )))
             }
             StatusCode::BAD_REQUEST => {
                 let failure: Failure = response.json().await.map_err(Error::Body)?;
-                handle_error(&failure)
+                Ok(handle_error(&failure))
             }
             status => Err(Error::Status(status)),
         }
     }
 }
 
-fn handle_error(failure: &Failure) -> Result<Option<Profile>, Error> {
+fn handle_error(failure: &Failure) -> ProfileResult {
     if failure.error == RECORD_NOT_FOUND {
         // If the error is specifically record not found, it means
         // we're confident the profile doesn't exist, in which
         // case we should wipe our own version of it if we have one.
-        return Ok(Some(Profile::default()));
+        return ProfileResult::NoRecord;
     }
-    if failure.message.contains(REPO_NOT_FOUND) {
-        return Ok(None);
-    }
-    Err(Error::Status(StatusCode::BAD_REQUEST))
+    ProfileResult::NoData
 }
 
 #[cfg(test)]
@@ -140,14 +159,12 @@ mod tests {
     fn an_account_without_a_profile_record_has_an_empty_profile() {
         let missing = Failure {
             error: RECORD_NOT_FOUND.to_owned(),
-            message: "Upstream bad request: Could not locate record: at://did:plc:6vnmgl2ldl3vzyytm2i3c4ss/app.bsky.actor.profile/self".to_owned(),
         };
-        assert_eq!(handle_error(&missing).unwrap(), Some(Profile::default()));
+        assert_eq!(handle_error(&missing), ProfileResult::NoRecord);
 
         let other = Failure {
             error: "InvalidRequest".to_owned(),
-            message: "Something went wrong".to_owned(),
         };
-        assert!(handle_error(&other).is_err());
+        assert_eq!(handle_error(&other), ProfileResult::NoData);
     }
 }

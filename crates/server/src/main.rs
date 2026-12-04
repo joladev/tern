@@ -71,6 +71,7 @@ enum LogFormat {
 enum Command {
     Serve(Box<ServeArgs>),
     Rebuild,
+    Snapshot,
     Health {
         #[arg(long, env = "TERN_BIND", default_value = "0.0.0.0:3000")]
         bind: SocketAddr,
@@ -149,6 +150,7 @@ async fn main() -> anyhow::Result<()> {
     match cli.command {
         Command::Serve(args) => serve(&cli.data_dir, *args).await,
         Command::Rebuild => rebuild(&cli.data_dir),
+        Command::Snapshot => snapshot(),
         Command::Health { bind } => health(bind).await,
     }
 }
@@ -294,6 +296,13 @@ fn rebuild(data_dir: &Path) -> anyhow::Result<()> {
     let store = open_store(data_dir)?;
     let (_reader, index) = open_index(data_dir)?;
     Writer::new(store, index).rebuild()
+}
+
+fn snapshot() -> anyhow::Result<()> {
+    for path in store::snapshots::write_missing()? {
+        tracing::info!(path = %path.display(), "wrote a snapshot file");
+    }
+    Ok(())
 }
 
 async fn health(bind: SocketAddr) -> anyhow::Result<()> {

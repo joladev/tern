@@ -1,6 +1,7 @@
 mod codec;
 mod migration;
 mod queue;
+pub mod snapshots;
 
 use std::iter::Peekable;
 use std::ops::Bound;
@@ -30,6 +31,8 @@ pub enum Error {
     UnsupportedFormat(u32),
     #[error("found a stored `{kind}` with version {version}, which this build does not support")]
     UnsupportedVersion { kind: &'static str, version: u8 },
+    #[error("failed to write a snapshot file")]
+    Snapshot(#[source] std::io::Error),
 }
 
 pub struct StoredAccount {

@@ -4,6 +4,9 @@ default:
 check *args:
     cargo check --workspace {{args}}
 
+snapshot:
+    cargo run -p server -- snapshot
+
 test *args:
     cargo nextest run --workspace --exclude integration {{args}}
 

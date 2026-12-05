@@ -15,7 +15,7 @@ const RESOLVE_HANDLE_PATH: &str = "/xrpc/town.cove.identity.resolveHandle";
 const RESOLVE_MINI_DOC_PATH: &str = "/xrpc/town.cove.identity.resolveMiniDoc";
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
-pub const CHANGE_TIMEOUT: Duration = Duration::from_secs(5);
+pub const CHANGE_TIMEOUT: Duration = Duration::from_secs(10);
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(60);
 
 #[derive(Debug, Deserialize)]

@@ -17,8 +17,8 @@ clap = { version = "4", features = ["derive", "env"] }
 fjall = "3"
 futures-util = "0.3"
 jiff = "1"
-metrics = "0.24"
-metrics-exporter-prometheus = { version = "0.18", default-features = false }
+metrics = "0.25"
+metrics-exporter-prometheus = { version = "0.19", default-features = false }
 metrics-process = "2"
 postcard = { version = "1", features = ["use-std"] }
 regex = "1"
@@ -28,7 +28,7 @@ serde_json = "1"
 tantivy = "0.27"
 tempfile = "3"
 thiserror = "2"
-tikv-jemallocator = "0.7"
+tikv-jemallocator = "0.8"
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-tungstenite = { version = "0.30", features = ["rustls-tls-webpki-roots"] }
 tokio-util = "0.7"

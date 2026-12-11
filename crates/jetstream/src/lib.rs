@@ -213,10 +213,6 @@ mod tests {
         )
     }
 
-    #[expect(
-        clippy::result_large_err,
-        reason = "tungstenite sets the callback's error type"
-    )]
     async fn accept(
         listener: &TcpListener,
         urls: &Mutex<Vec<String>>,
@@ -234,10 +230,6 @@ mod tests {
         .unwrap()
     }
 
-    #[expect(
-        clippy::result_large_err,
-        reason = "tungstenite sets the callback's error type"
-    )]
     async fn reject(listener: &TcpListener, error: &str) {
         let (stream, _) = listener.accept().await.unwrap();
         let body = format!(r#"{{"error":"{error}","message":"refused"}}"#);

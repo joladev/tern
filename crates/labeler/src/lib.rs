@@ -283,10 +283,6 @@ mod tests {
         url
     }
 
-    #[expect(
-        clippy::result_large_err,
-        reason = "tungstenite sets the callback's error type"
-    )]
     async fn accept(
         listener: &TcpListener,
         urls: &Mutex<Vec<String>>,

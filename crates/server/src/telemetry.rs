@@ -1,6 +1,5 @@
 use anyhow::Context as _;
 use metrics_exporter_prometheus::{Matcher, PrometheusBuilder, PrometheusHandle};
-use metrics_process::Collector;
 
 const SEARCH_BUCKETS: &[f64] = &[
     0.00001, 0.000025, 0.00005, 0.0001, 0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05,
@@ -15,7 +14,6 @@ const COMMIT_BUCKETS: &[f64] = &[
 
 pub struct Exporter {
     handle: PrometheusHandle,
-    process: Collector,
 }
 
 impl Exporter {
@@ -76,13 +74,10 @@ impl Exporter {
             .context("failed to configure the metric buckets")?
             .install_recorder()
             .context("failed to install the metrics recorder")?;
-        let process = Collector::default();
-        process.describe();
-        Ok(Exporter { handle, process })
+        Ok(Exporter { handle })
     }
 
     pub fn render(&self) -> String {
-        self.process.collect();
         self.handle.render()
     }
 }

@@ -21,6 +21,7 @@ labeler.workspace = true
 metrics.workspace = true
 metrics-exporter-prometheus.workspace = true
 metrics-process.workspace = true
+relay.workspace = true
 reqwest.workspace = true
 search.workspace = true
 serde.workspace = true

@@ -123,6 +123,8 @@ struct ServeArgs {
         default_value = "https://public.api.bsky.app"
     )]
     appview_url: String,
+    #[arg(long, env = "TERN_RELAY_URL", default_value = "https://bsky.network")]
+    relay_url: String,
     #[arg(
         long,
         env = "TERN_APPVIEW_CONCURRENCY",
@@ -181,6 +183,7 @@ async fn serve(data_dir: &Path, args: ServeArgs) -> anyhow::Result<()> {
 
     let slingshot = slingshot::Client::new(http_client.clone(), args.slingshot_url);
     let appview = appview::Client::new(http_client.clone(), args.appview_url);
+    let relay = relay::Client::new(http_client.clone(), args.relay_url);
     let slingshot_concurrency = args.slingshot_concurrency as usize;
     let sources: Vec<Box<dyn Source>> = vec![
         Box::new(SlingshotIdentity {
@@ -192,8 +195,9 @@ async fn serve(data_dir: &Path, args: ServeArgs) -> anyhow::Result<()> {
             concurrency: slingshot_concurrency,
         }),
         Box::new(Appview {
-            client: appview,
+            appview_client: appview,
             concurrency: args.appview_concurrency as usize,
+            relay_client: relay,
         }),
     ];
 

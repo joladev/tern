@@ -40,6 +40,7 @@ appview = { path = "crates/appview" }
 hubble = { path = "crates/hubble" }
 jetstream = { path = "crates/jetstream" }
 labeler = { path = "crates/labeler" }
+relay = { path = "crates/relay" }
 search = { path = "crates/search" }
 slingshot = { path = "crates/slingshot" }
 store = { path = "crates/store" }

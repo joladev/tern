@@ -1,12 +1,11 @@
 use std::collections::HashMap;
-use std::time::Instant;
 
 use appview::{MAX_ACCOUNTS_PER_CALL, ProfileView};
 use futures_util::future::BoxFuture;
 use futures_util::stream::{self, StreamExt};
 use types::{Did, Enrichment, Facts, Fetched, Job, VerificationChange};
 
-use crate::sources::distinct_dids;
+use crate::sources::{distinct_dids, timed};
 
 use super::Source;
 
@@ -31,14 +30,17 @@ impl Appview {
     async fn facts(&self, dids: &[Did]) -> Fetched {
         let calls: Vec<_> = dids
             .chunks(MAX_ACCOUNTS_PER_CALL)
-            .map(|dids| async move { (dids, self.appview_client.profiles(dids).await) })
+            .map(|dids| async move {
+                (
+                    dids,
+                    timed("appview", self.appview_client.profiles(dids)).await,
+                )
+            })
             .collect();
         let mut calls = stream::iter(calls).buffer_unordered(self.concurrency);
         let mut fetched = Fetched::default();
         let mut unknown_dids: Vec<Did> = Vec::new();
         while let Some((dids, result)) = calls.next().await {
-            let outcome = if result.is_ok() { "success" } else { "failure" };
-            metrics::counter!("tern_enrichment_calls_total", "outcome" => outcome).increment(1);
             match result {
                 Ok(views) => {
                     let (fact_map, mut misses) = facts_for(dids, views);
@@ -56,12 +58,10 @@ impl Appview {
         let calls: Vec<_> = unknown_dids
             .iter()
             .map(|did| async move {
-                let start = Instant::now();
-                let result = self.relay_client.repo_status(did).await;
-                let outcome = if result.is_ok() { "success" } else { "failure" };
-                metrics::histogram!("tern_relay_lookup_seconds", "outcome" => outcome)
-                    .record(start.elapsed());
-                (did, result)
+                (
+                    did,
+                    timed("relay", self.relay_client.repo_status(did)).await,
+                )
             })
             .collect();
         let mut calls = stream::iter(calls).buffer_unordered(self.concurrency);

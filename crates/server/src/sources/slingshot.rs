@@ -1,12 +1,11 @@
 use std::collections::HashMap;
-use std::time::Instant;
 
 use futures_util::future::BoxFuture;
 use futures_util::stream::{self, StreamExt};
 use slingshot::{Client, Error, ProfileResult};
 use types::{Did, Facts, Fetched, Job, JobKind, MiniDoc, ProfileChange};
 
-use crate::sources::distinct_dids;
+use crate::sources::{distinct_dids, timed};
 
 use super::Source;
 
@@ -23,11 +22,11 @@ impl Source for SlingshotIdentity {
     fn fetch<'a>(&'a self, jobs: &'a [&Job]) -> BoxFuture<'a, Fetched> {
         let dids = dids_to_resolve(jobs);
         let calls = dids.into_iter().map(|(did, force_resolve)| async move {
-            let start = Instant::now();
-            let mini_doc = self.client.resolve_mini_doc(&did, force_resolve).await;
-            metrics::histogram!("tern_handle_lookup_seconds").record(start.elapsed());
-            metrics::counter!("tern_handle_lookups_total", "outcome" => outcome(&mini_doc))
-                .increment(1);
+            let mini_doc = timed(
+                "slingshot_mini_doc",
+                self.client.resolve_mini_doc(&did, force_resolve),
+            )
+            .await;
             (did, mini_doc.map(mini_doc_facts))
         });
         Box::pin(gather(calls.collect(), self.concurrency))
@@ -55,7 +54,7 @@ impl Source for SlingshotProfile {
     fn fetch<'a>(&'a self, jobs: &'a [&Job]) -> BoxFuture<'a, Fetched> {
         let dids = distinct_dids(jobs);
         let calls = dids.into_iter().map(|did| async move {
-            let profile = self.client.profile(&did).await;
+            let profile = timed("slingshot_profile", self.client.profile(&did)).await;
             (did, profile.map(profile_facts))
         });
         Box::pin(gather(calls.collect(), self.concurrency))
@@ -81,14 +80,6 @@ where
         }
     }
     fetched
-}
-
-fn outcome(result: &Result<Option<MiniDoc>, Error>) -> &'static str {
-    match result {
-        Ok(Some(_)) => "mini_doc",
-        Ok(None) => "unknown",
-        Err(_) => "error",
-    }
 }
 
 fn mini_doc_facts(mini_doc: Option<MiniDoc>) -> Facts {

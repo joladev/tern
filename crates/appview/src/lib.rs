@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use reqwest::{Client as HttpClient, StatusCode};
 use serde::Deserialize;
 use types::{
@@ -6,7 +8,8 @@ use types::{
 };
 
 const GET_PROFILES_PATH: &str = "/xrpc/app.bsky.actor.getProfiles";
-
+const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+const HTTP_TIMEOUT: Duration = Duration::from_secs(5);
 pub const MAX_ACCOUNTS_PER_CALL: usize = 25;
 
 #[derive(Clone)]
@@ -138,8 +141,14 @@ fn avatar_cid(url: &str) -> Option<String> {
 }
 
 impl Client {
-    pub fn new(http: HttpClient, base_url: String) -> Client {
-        Client { http, base_url }
+    pub fn new(user_agent: &str, base_url: String) -> Result<Client, reqwest::Error> {
+        let http = reqwest::Client::builder()
+            .user_agent(user_agent)
+            .connect_timeout(HTTP_CONNECT_TIMEOUT)
+            .timeout(HTTP_TIMEOUT)
+            .build()?;
+
+        Ok(Client { http, base_url })
     }
 
     pub async fn profiles(&self, dids: &[Did]) -> Result<Vec<ProfileView>, Error> {

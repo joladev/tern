@@ -1,8 +1,12 @@
+use std::time::Duration;
+
 use reqwest::{Client as HttpClient, StatusCode};
 use serde::Deserialize;
 use types::{Did, Status};
 
 const REPO_STATUS_PATH: &str = "/xrpc/com.atproto.sync.getRepoStatus";
+const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+const HTTP_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Clone)]
 pub struct Client {
@@ -41,8 +45,14 @@ impl From<RepoStatus> for Status {
 }
 
 impl Client {
-    pub fn new(http: HttpClient, base_url: String) -> Client {
-        Client { http, base_url }
+    pub fn new(user_agent: &str, base_url: String) -> Result<Client, reqwest::Error> {
+        let http = reqwest::Client::builder()
+            .user_agent(user_agent)
+            .connect_timeout(HTTP_CONNECT_TIMEOUT)
+            .timeout(HTTP_TIMEOUT)
+            .build()?;
+
+        Ok(Client { http, base_url })
     }
 
     pub async fn repo_status(&self, did: &Did) -> Result<Option<Status>, Error> {

@@ -181,9 +181,9 @@ async fn serve(data_dir: &Path, args: ServeArgs) -> anyhow::Result<()> {
         .build()
         .context("failed to create the HTTP client")?;
 
-    let slingshot = slingshot::Client::new(http_client.clone(), args.slingshot_url);
-    let appview = appview::Client::new(http_client.clone(), args.appview_url);
-    let relay = relay::Client::new(http_client.clone(), args.relay_url);
+    let slingshot = slingshot::Client::new(&args.user_agent, args.slingshot_url)?;
+    let appview = appview::Client::new(&args.user_agent, args.appview_url)?;
+    let relay = relay::Client::new(&args.user_agent, args.relay_url)?;
     let slingshot_concurrency = args.slingshot_concurrency as usize;
     let sources: Vec<Box<dyn Source>> = vec![
         Box::new(SlingshotIdentity {

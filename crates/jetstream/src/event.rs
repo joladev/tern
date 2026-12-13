@@ -144,7 +144,7 @@ mod tests {
     use super::*;
 
     fn did() -> Did {
-        Did::try_from("did:plc:alice".to_owned()).unwrap()
+        "did:plc:alice".parse().unwrap()
     }
 
     fn event(seq: u64, did: Did, time: &str, kind: EventKind) -> Frame {

@@ -301,7 +301,7 @@ fn now() -> i64 {
 mod tests {
     use store::Lane;
     use types::{
-        AppviewVerification, Datetime, Handle, Job, JobKind, MiniDoc, PdsUrl, Profile, SelfLabels,
+        AppviewVerification, Datetime, Handle, Job, JobKind, MiniDoc, Profile, SelfLabels,
         SigningKey, VerificationState,
     };
 
@@ -334,7 +334,7 @@ mod tests {
     fn mini_doc(name: &str) -> Facts {
         let handle = Handle::try_from(format!("{name}.test")).ok();
         let signing_key = SigningKey("some_string".to_owned());
-        let pds = PdsUrl::try_from("https://pds.cove.town".to_owned()).unwrap();
+        let pds = "https://pds.cove.town".parse().unwrap();
         let doc = MiniDoc {
             handle,
             signing_key,
@@ -373,7 +373,7 @@ mod tests {
     fn no_handle() -> Facts {
         let handle = None;
         let signing_key = SigningKey("some_string".to_owned());
-        let pds = PdsUrl::try_from("https://pds.cove.town".to_owned()).unwrap();
+        let pds = "https://pds.cove.town".parse().unwrap();
         let doc = MiniDoc {
             handle,
             signing_key,
@@ -391,7 +391,7 @@ mod tests {
             uri: "did:plc:a".to_owned(),
             cid: None,
             val: val.to_owned(),
-            cts: Datetime::try_from("2026-01-01T00:00:00Z".to_owned()).unwrap(),
+            cts: "2026-01-01T00:00:00Z".parse().unwrap(),
             exp: None,
         }
     }
@@ -404,7 +404,7 @@ mod tests {
     }
 
     fn withdrawn(label: Label) -> LabelRecord {
-        let cts = Datetime::try_from("2026-02-01T00:00:00Z".to_owned()).unwrap();
+        let cts = "2026-02-01T00:00:00Z".parse().unwrap();
         LabelRecord {
             label: Label { cts, ..label },
             withdrawn: true,
@@ -651,7 +651,7 @@ mod tests {
             .unwrap();
         let anna = Actor {
             did: did("anna"),
-            handle: Handle::try_from("anna.test".to_owned()).unwrap(),
+            handle: "anna.test".parse().unwrap(),
             display_name: None,
             avatar_cid: None,
             labels: Vec::new(),
@@ -728,7 +728,7 @@ mod tests {
             trusted_verifier_status: "none".to_owned(),
         };
         let verification = AppviewVerification {
-            handle: Handle::try_from("coons.test".to_owned()).ok(),
+            handle: "coons.test".parse().ok(),
             display_name: None,
             state: state.clone(),
         };

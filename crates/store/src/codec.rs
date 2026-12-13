@@ -110,7 +110,7 @@ mod tests {
 
     use super::versions::{AccountV1, FactsV1, JobV1};
     use super::*;
-    use types::{Handle, JobKind, Profile, Status};
+    use types::{JobKind, Profile, Status};
 
     #[derive(Debug, Deserialize, PartialEq, Serialize)]
     struct Before {
@@ -190,7 +190,7 @@ mod tests {
 
     #[test]
     fn an_account_row_without_new_fields_can_be_read() {
-        let handle = Handle::try_from("alice.test".to_owned()).ok();
+        let handle = "alice.test".parse().ok();
         let old = AccountV1 {
             handle: handle.clone(),
             profile: Profile::default(),
@@ -207,7 +207,7 @@ mod tests {
     }
 
     fn old_job(seen: FactsV1) -> Vec<u8> {
-        let did = Did::try_from("did:plc:alice".to_owned()).unwrap();
+        let did = "did:plc:alice".parse().unwrap();
         [vec![1], postcard::to_stdvec(&JobV1 { did, seen }).unwrap()].concat()
     }
 

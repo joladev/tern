@@ -70,7 +70,7 @@ fn jobs(labeler: &Did, records: Vec<LabelRecord>) -> Vec<LabelJob> {
 
 #[cfg(test)]
 mod tests {
-    use types::{Datetime, Label};
+    use types::Label;
 
     use super::*;
 
@@ -85,7 +85,7 @@ mod tests {
                 uri: uri.to_owned(),
                 cid: None,
                 val: "spam".to_owned(),
-                cts: Datetime::try_from("2026-01-01T00:00:00Z".to_owned()).unwrap(),
+                cts: "2026-01-01T00:00:00Z".parse().unwrap(),
                 exp: None,
             },
             withdrawn: false,

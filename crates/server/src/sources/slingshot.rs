@@ -110,8 +110,8 @@ mod tests {
 
     #[test]
     fn jobs_collapsed_correctly() {
-        let first_did = Did::try_from("did:plc:a".to_owned()).unwrap();
-        let second_did = Did::try_from("did:plc:b".to_owned()).unwrap();
+        let first_did: Did = "did:plc:a".parse().unwrap();
+        let second_did: Did = "did:plc:b".parse().unwrap();
 
         let jobs = [
             &Job {

@@ -283,8 +283,6 @@ fn did_from_bytes(bytes: &[u8]) -> Result<Did, Error> {
 
 #[cfg(test)]
 mod tests {
-    use types::{Datetime, Handle};
-
     use super::*;
 
     fn did(name: &str) -> Did {
@@ -292,7 +290,7 @@ mod tests {
     }
 
     fn account(handle: &str) -> Account {
-        let handle = Handle::try_from(handle.to_owned()).unwrap();
+        let handle = handle.parse().unwrap();
         Account {
             handle: Some(handle),
             ..Account::default()
@@ -348,7 +346,7 @@ mod tests {
             uri: "did:plc:alice".to_owned(),
             cid: None,
             val: val.to_owned(),
-            cts: Datetime::try_from("2026-01-01T00:00:00Z".to_owned()).unwrap(),
+            cts: "2026-01-01T00:00:00Z".parse().unwrap(),
             exp: None,
         }
     }
@@ -361,7 +359,7 @@ mod tests {
     }
 
     fn withdrawn(label: Label) -> LabelRecord {
-        let cts = Datetime::try_from("2026-02-01T00:00:00Z".to_owned()).unwrap();
+        let cts = "2026-02-01T00:00:00Z".parse().unwrap();
         LabelRecord {
             label: Label { cts, ..label },
             withdrawn: true,

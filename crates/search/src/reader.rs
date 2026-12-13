@@ -9,7 +9,7 @@ use tantivy::schema::{Field, IndexRecordOption, Value};
 use tantivy::{
     DocAddress, DocId, DocSet, IndexReader, Searcher, TERMINATED, TantivyDocument, Term,
 };
-use types::{Datetime, Did, Handle};
+use types::{Did, Handle};
 
 use crate::schema::{Fields, SCORE_FIELD};
 use crate::terms::{self, Kind};
@@ -199,10 +199,10 @@ impl Reader {
         let text = |field: Field| doc.get_first(field).and_then(|value| value.as_str());
 
         let did = text(self.fields.did)
-            .and_then(|did| Did::try_from(did.to_owned()).ok())
+            .and_then(|did| did.parse().ok())
             .ok_or(Error::BadDocument("did"))?;
         let handle = text(self.fields.handle)
-            .and_then(|handle| Handle::try_from(handle.to_owned()).ok())
+            .and_then(|handle| handle.parse().ok())
             .ok_or(Error::BadDocument("handle"))?;
         let labels = match text(self.fields.labels) {
             Some(labels) => {
@@ -215,7 +215,7 @@ impl Reader {
             .transpose()
             .map_err(|_| Error::BadDocument("verification"))?;
         let created_at = text(self.fields.created_at)
-            .map(|created_at| Datetime::try_from(created_at.to_owned()))
+            .map(|created_at| created_at.parse())
             .transpose()
             .map_err(|_| Error::BadDocument("created_at"))?;
 
@@ -240,7 +240,7 @@ impl Reader {
                 let text = |field: Field| doc.get_first(field).and_then(|value| value.as_str());
 
                 let did = text(self.fields.did)
-                    .and_then(|did| Did::try_from(did.to_owned()).ok())
+                    .and_then(|did| did.parse().ok())
                     .ok_or(Error::BadDocument("did"))?;
                 Ok(Some(did))
             }

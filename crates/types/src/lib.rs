@@ -74,6 +74,14 @@ impl TryFrom<String> for Handle {
     }
 }
 
+impl std::str::FromStr for Handle {
+    type Err = ParseError;
+
+    fn from_str(text: &str) -> Result<Handle, ParseError> {
+        Handle::try_from(text.to_owned())
+    }
+}
+
 impl From<Handle> for String {
     fn from(handle: Handle) -> String {
         handle.0
@@ -161,6 +169,14 @@ impl TryFrom<String> for Datetime {
             Ok(timestamp) => Ok(Datetime { text, timestamp }),
             Err(_) => Err(ParseError::Datetime(text)),
         }
+    }
+}
+
+impl std::str::FromStr for Datetime {
+    type Err = ParseError;
+
+    fn from_str(text: &str) -> Result<Datetime, ParseError> {
+        Datetime::try_from(text.to_owned())
     }
 }
 
@@ -281,9 +297,10 @@ impl SelfLabels {
         // Self-labels don't have a timestamp, but the external label format expects it.
         // Bluesky handle this by setting it to the createdAt of the profile, and if it
         // doesn't exist, defaults to `1970-01-01`.
-        let cts = self.created_at.clone().unwrap_or_else(|| {
-            Datetime::try_from(EPOCH.to_owned()).expect("the epoch is a valid time")
-        });
+        let cts = self
+            .created_at
+            .clone()
+            .unwrap_or_else(|| EPOCH.parse().expect("the epoch is a valid time"));
         let label = |val: &String| Label {
             src: did.clone(),
             uri: profile_uri(did),
@@ -391,7 +408,7 @@ impl Label {
     pub fn account(&self) -> Option<Did> {
         let profile = self.uri.strip_prefix(AT_SCHEME);
         let owner = profile.and_then(|rest| rest.strip_suffix(PROFILE_PATH));
-        Did::try_from(owner.unwrap_or(&self.uri).to_owned()).ok()
+        owner.unwrap_or(&self.uri).parse().ok()
     }
 }
 
@@ -502,13 +519,13 @@ mod tests {
 
     #[test]
     fn handles_are_normalized_to_lowercase() {
-        let handle = Handle::try_from("Alice.BSKY.social".to_owned()).unwrap();
+        let handle: Handle = "Alice.BSKY.social".parse().unwrap();
         assert_eq!(handle.as_str(), "alice.bsky.social");
     }
 
     #[test]
     fn the_invalid_handle_marker_is_rejected() {
-        assert!(Handle::try_from("handle.invalid".to_owned()).is_err());
+        assert!("handle.invalid".parse::<Handle>().is_err());
     }
 
     #[test]
@@ -520,7 +537,7 @@ mod tests {
 
     #[test]
     fn self_labels_become_labels_issued_by_the_account() {
-        let did = Did::try_from("did:plc:alice".to_owned()).unwrap();
+        let did = "did:plc:alice".parse().unwrap();
         let self_labels = SelfLabels {
             values: vec!["porn".to_owned()],
             cid: Some("bafyrei".to_owned()),
@@ -541,13 +558,13 @@ mod tests {
 
     #[test]
     fn a_label_on_an_account_or_its_profile_is_about_that_account() {
-        let alice = Did::try_from("did:plc:alice".to_owned()).unwrap();
+        let alice: Did = "did:plc:alice".parse().unwrap();
         let label = |uri: &str| Label {
             src: alice.clone(),
             uri: uri.to_owned(),
             cid: None,
             val: "spam".to_owned(),
-            cts: Datetime::try_from(EPOCH.to_owned()).unwrap(),
+            cts: EPOCH.parse().unwrap(),
             exp: None,
         };
 
@@ -563,7 +580,7 @@ mod tests {
     #[test]
     fn an_account_whose_handle_has_a_slur_is_not_searchable() {
         let account = Account {
-            handle: Some(Handle::try_from("coon.example".to_owned()).unwrap()),
+            handle: Some("coon.example".parse().unwrap()),
             ..Account::default()
         };
         assert!(account.searchable_handle().is_none());
@@ -571,7 +588,7 @@ mod tests {
 
     #[test]
     fn a_verified_account_is_searchable_until_its_identity_changes() {
-        let handle = Handle::try_from("coons.senate.gov".to_owned()).unwrap();
+        let handle: Handle = "coons.senate.gov".parse().unwrap();
         let verification = AppviewVerification {
             handle: Some(handle.clone()),
             display_name: None,
@@ -600,7 +617,7 @@ mod tests {
 
     #[test]
     fn only_active_accounts_with_handles_are_searchable() {
-        let handle = Handle::try_from("alice.test".to_owned()).unwrap();
+        let handle = "alice.test".parse().unwrap();
         let mut account = Account {
             handle: Some(handle),
             ..Account::default()
@@ -622,8 +639,8 @@ mod tests {
 
         let result: MiniDoc = serde_json::from_str(body).unwrap();
         let mini_doc = MiniDoc {
-            handle: Handle::try_from("jola.dev".to_owned()).ok(),
-            pds: PdsUrl::try_from("https://pds.cove.town".to_owned()).unwrap(),
+            handle: "jola.dev".parse().ok(),
+            pds: "https://pds.cove.town".parse().unwrap(),
             signing_key: SigningKey("zQ3shpq1g134o7HGDb86CtQFxnHqzx5pZWknrVX2Waum3fF6j".to_owned()),
         };
         assert_eq!(result, mini_doc);
@@ -641,7 +658,7 @@ mod tests {
         let result: MiniDoc = serde_json::from_str(body).unwrap();
         let mini_doc = MiniDoc {
             handle: None,
-            pds: PdsUrl::try_from("https://pds.cove.town".to_owned()).unwrap(),
+            pds: "https://pds.cove.town".parse().unwrap(),
             signing_key: SigningKey("zQ3shpq1g134o7HGDb86CtQFxnHqzx5pZWknrVX2Waum3fF6j".to_owned()),
         };
         assert_eq!(result, mini_doc);

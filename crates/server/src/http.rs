@@ -459,7 +459,7 @@ mod tests {
     fn account(name: &str) -> Account {
         Account {
             handle: Handle::try_from(format!("{name}.test")).ok(),
-            pds_url: PdsUrl::try_from("https://pds.test".to_owned()).ok(),
+            pds_url: "https://pds.test".parse().ok(),
             signing_key: Some(SigningKey("key".to_owned())),
             ..Account::default()
         }
@@ -467,20 +467,20 @@ mod tests {
 
     fn label(exp: Option<&str>) -> Label {
         Label {
-            src: Did::try_from("did:plc:labeler".to_owned()).unwrap(),
+            src: "did:plc:labeler".parse().unwrap(),
             uri: "did:plc:alice".to_owned(),
             cid: None,
             val: "spam".to_owned(),
-            cts: Datetime::try_from("2026-01-01T00:00:00Z".to_owned()).unwrap(),
-            exp: exp.map(|exp| Datetime::try_from(exp.to_owned()).unwrap()),
+            cts: "2026-01-01T00:00:00Z".parse().unwrap(),
+            exp: exp.map(|exp| exp.parse().unwrap()),
         }
     }
 
     #[test]
     fn expired_labels_are_not_shown() {
         let actor = Actor {
-            did: Did::try_from("did:plc:alice".to_owned()).unwrap(),
-            handle: Handle::try_from("alice.test".to_owned()).unwrap(),
+            did: "did:plc:alice".parse().unwrap(),
+            handle: "alice.test".parse().unwrap(),
             display_name: None,
             avatar_cid: None,
             labels: vec![label(Some("2026-02-01T00:00:00Z")), label(None)],
@@ -521,7 +521,7 @@ mod tests {
         fixture.add("alice");
 
         let params = ResolveMiniDocParams {
-            identifier: Identity::Handle(Handle::try_from("alice.test".to_owned()).unwrap()),
+            identifier: Identity::Handle("alice.test".parse().unwrap()),
         };
         let response = resolve_mini_doc(state, Ok(Query(params))).await;
 

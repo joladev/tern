@@ -129,12 +129,12 @@ mod tests {
 
     fn account(handle: &str) -> Account {
         Account {
-            handle: Handle::try_from(handle.to_owned()).ok(),
+            handle: handle.parse().ok(),
             ..Account::default()
         }
     }
     fn old_account(handle: &str) -> Vec<u8> {
-        let handle = Handle::try_from(handle.to_owned()).ok();
+        let handle: Option<Handle> = handle.parse().ok();
         let account = (
             handle,
             Profile::default(),

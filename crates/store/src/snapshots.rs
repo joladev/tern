@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use types::{
     Account, AppviewVerification, Datetime, Did, Enrichment, Handle, Job, JobKind, Label, LabelJob,
-    LabelRecord, PdsUrl, Profile, SelfLabels, SigningKey, Verification, VerificationState,
+    LabelRecord, Profile, SelfLabels, SigningKey, Verification, VerificationState,
 };
 
 use crate::codec::{self, Stored};
@@ -90,11 +90,11 @@ pub fn write_missing() -> Result<Vec<PathBuf>, Error> {
 }
 
 fn time() -> Datetime {
-    Datetime::try_from(TIME.to_owned()).expect("the sample time is valid")
+    TIME.parse().expect("the sample time is valid")
 }
 
 fn did(text: &str) -> Did {
-    Did::try_from(text.to_owned()).expect("the sample DID is valid")
+    text.parse().expect("the sample DID is valid")
 }
 
 fn profile() -> Profile {
@@ -111,9 +111,10 @@ fn profile() -> Profile {
 }
 
 fn account() -> Account {
-    let handle = Handle::try_from("alice.test".to_owned()).expect("the sample handle is valid");
-    let pds_url =
-        PdsUrl::try_from("https://pds.test".to_owned()).expect("the sample PDS URL is valid");
+    let handle: Handle = "alice.test".parse().expect("the sample handle is valid");
+    let pds_url = "https://pds.test"
+        .parse()
+        .expect("the sample PDS URL is valid");
     let verification = Verification {
         issuer: did("did:plc:issuer"),
         issuer_display_name: Some("Issuer".to_owned()),

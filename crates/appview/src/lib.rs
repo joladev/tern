@@ -199,15 +199,15 @@ mod tests {
         let view = ProfileView::from(raw);
 
         let verification = Verification {
-            issuer: Did::try_from("did:plc:z72i7hdynmk6r22z27h6tvur".to_owned()).unwrap(),
+            issuer: "did:plc:z72i7hdynmk6r22z27h6tvur".parse().unwrap(),
             issuer_display_name: None,
             issuer_handle: Some("bsky.app".to_owned()),
             uri: "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.graph.verification/3l".to_owned(),
             is_valid: true,
-            created_at: Datetime::try_from("2025-07-20T22:36:31.691Z".to_owned()).unwrap(),
+            created_at: "2025-07-20T22:36:31.691Z".parse().unwrap(),
         };
         let expected = AppviewVerification {
-            handle: Handle::try_from("x.test".to_owned()).ok(),
+            handle: "x.test".parse().ok(),
             display_name: Some("X".to_owned()),
             state: VerificationState {
                 verifications: vec![verification],

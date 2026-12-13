@@ -375,14 +375,14 @@ fn pre_tokenized(terms: Vec<String>) -> PreTokenizedString {
 #[cfg(test)]
 mod tests {
     use tantivy::schema::Schema;
-    use types::{Datetime, Handle, Label};
+    use types::Label;
 
     use super::*;
 
     fn actor(labels: Vec<Label>) -> Actor {
         Actor {
-            did: Did::try_from("did:plc:alice".to_owned()).unwrap(),
-            handle: Handle::try_from("alice.test".to_owned()).unwrap(),
+            did: "did:plc:alice".parse().unwrap(),
+            handle: "alice.test".parse().unwrap(),
             display_name: None,
             avatar_cid: None,
             labels,
@@ -424,11 +424,11 @@ mod tests {
         assert_eq!(reader.search("alice", 10).unwrap().len(), 1);
 
         let label = Label {
-            src: Did::try_from("did:plc:labeler".to_owned()).unwrap(),
+            src: "did:plc:labeler".parse().unwrap(),
             uri: "did:plc:alice".to_owned(),
             cid: None,
             val: "spam".to_owned(),
-            cts: Datetime::try_from("2026-01-01T00:00:00Z".to_owned()).unwrap(),
+            cts: "2026-01-01T00:00:00Z".parse().unwrap(),
             exp: None,
         };
         writer.start_rebuild().unwrap();

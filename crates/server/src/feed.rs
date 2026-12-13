@@ -34,8 +34,6 @@ impl Feed {
 
 #[cfg(test)]
 mod tests {
-    use types::Did;
-
     use super::*;
 
     #[tokio::test]
@@ -44,7 +42,7 @@ mod tests {
         let store = Arc::new(Store::open(dir.path()).unwrap());
         let (writer, mut inbox) = mpsc::channel(1);
         let job = LabelJob {
-            did: Did::try_from("did:plc:a".to_owned()).unwrap(),
+            did: "did:plc:a".parse().unwrap(),
             records: Vec::new(),
         };
         store.enqueue_feed(vec![job.clone()], None).unwrap();

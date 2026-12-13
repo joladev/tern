@@ -72,7 +72,7 @@ mod tests {
 
     fn actor_with_handle(name: &str, handle: &str, display_name: Option<&str>) -> Actor {
         Actor {
-            handle: Handle::try_from(handle.to_owned()).unwrap(),
+            handle: handle.parse().unwrap(),
             ..actor(name, display_name)
         }
     }
@@ -117,7 +117,7 @@ mod tests {
         let (reader, mut writer) = open_index();
         writer.upsert(&actor("alice", None), 1).unwrap();
         let mut bigger = actor("big", None);
-        bigger.handle = Handle::try_from("alice.bsky.social.mirror".to_owned()).unwrap();
+        bigger.handle = "alice.bsky.social.mirror".parse().unwrap();
         writer.upsert(&bigger, 100).unwrap();
         writer.commit().unwrap();
 
@@ -281,7 +281,7 @@ mod tests {
         writer.upsert(&account, 1).unwrap();
         writer.commit().unwrap();
 
-        account.handle = Handle::try_from("bob.test".to_owned()).unwrap();
+        account.handle = "bob.test".parse().unwrap();
         writer.upsert(&account, 1).unwrap();
         writer.commit().unwrap();
 
@@ -386,7 +386,7 @@ mod tests {
         writer.upsert(&actor("alice", None), 1).unwrap();
         writer.commit().unwrap();
 
-        let prefix = Handle::try_from("alice.bsky".to_owned()).unwrap();
+        let prefix = "alice.bsky".parse().unwrap();
 
         assert_eq!(reader.resolve_handle(&prefix).expect("doesn't error"), None);
     }

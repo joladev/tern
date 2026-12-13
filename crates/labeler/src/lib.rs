@@ -241,7 +241,7 @@ mod tests {
     use super::*;
 
     fn did(text: &str) -> Did {
-        Did::try_from(text.to_owned()).unwrap()
+        text.parse().unwrap()
     }
 
     fn frame(header: ciborium::Value, body: ciborium::Value) -> Message {

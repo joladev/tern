@@ -71,18 +71,14 @@ impl Store {
     pub fn enqueue(
         &self,
         lane: Lane,
-        jobs: Vec<Job>,
+        jobs: &[Job],
         position: Option<Position>,
     ) -> Result<(), Error> {
-        self.add(lane.index(), &jobs, position)
+        self.add(lane.index(), jobs, position)
     }
 
-    pub fn enqueue_feed(
-        &self,
-        jobs: Vec<LabelJob>,
-        position: Option<Position>,
-    ) -> Result<(), Error> {
-        self.add(FEED_LANE, &jobs, position)
+    pub fn enqueue_feed(&self, jobs: &[LabelJob], position: Option<Position>) -> Result<(), Error> {
+        self.add(FEED_LANE, jobs, position)
     }
 
     fn add<T: Stored>(
@@ -270,9 +266,9 @@ mod tests {
         let (_dir, store) = open();
 
         store
-            .enqueue(Lane::Live, vec![job("a"), job("b")], None)
+            .enqueue(Lane::Live, &[job("a"), job("b")], None)
             .unwrap();
-        store.enqueue(Lane::Live, vec![job("c")], None).unwrap();
+        store.enqueue(Lane::Live, &[job("c")], None).unwrap();
 
         let jobs = store.next_jobs(2).unwrap();
         assert_eq!(names(&jobs), ["did:plc:a", "did:plc:b"]);
@@ -284,9 +280,9 @@ mod tests {
         let (_dir, store) = open();
 
         store
-            .enqueue(Lane::Background, vec![job("old")], None)
+            .enqueue(Lane::Background, &[job("old")], None)
             .unwrap();
-        store.enqueue(Lane::Live, vec![job("new")], None).unwrap();
+        store.enqueue(Lane::Live, &[job("new")], None).unwrap();
 
         let jobs = store.next_jobs(10).unwrap();
         assert_eq!(names(&jobs), ["did:plc:new", "did:plc:old"]);
@@ -307,9 +303,9 @@ mod tests {
         };
 
         store
-            .enqueue_feed(vec![labels.clone()], Some(position))
+            .enqueue_feed(std::slice::from_ref(&labels), Some(position))
             .unwrap();
-        store.enqueue(Lane::Live, vec![job("new")], None).unwrap();
+        store.enqueue(Lane::Live, &[job("new")], None).unwrap();
 
         assert_eq!(names(&store.next_jobs(10).unwrap()), ["did:plc:new"]);
         let fed = store.next_feed_jobs(10).unwrap();
@@ -323,7 +319,7 @@ mod tests {
     fn a_finished_job_is_gone_after_reopening() {
         let (dir, store) = open();
         store
-            .enqueue(Lane::Live, vec![job("a"), job("b")], None)
+            .enqueue(Lane::Live, &[job("a"), job("b")], None)
             .unwrap();
         let mut jobs = store.next_jobs(10).unwrap();
         let unfinished = jobs.split_off(1);
@@ -346,18 +342,18 @@ mod tests {
         let scanned = job("c").did;
 
         store
-            .enqueue(Lane::Live, vec![job("a")], Some(Position::Jetstream(7)))
+            .enqueue(Lane::Live, &[job("a")], Some(Position::Jetstream(7)))
             .unwrap();
         store
             .enqueue(
                 Lane::Background,
-                vec![job("b")],
+                &[job("b")],
                 Some(Position::Backfill(progress.clone())),
             )
             .unwrap();
         let position = Position::Stale(Some(scanned.clone()));
         store
-            .enqueue(Lane::Background, Vec::new(), Some(position))
+            .enqueue(Lane::Background, &Vec::new(), Some(position))
             .unwrap();
         store.persist().unwrap();
         drop(store);
@@ -373,11 +369,9 @@ mod tests {
     fn the_depth_counts_unfinished_jobs_in_each_lane() {
         let (dir, store) = open();
         store
-            .enqueue(Lane::Live, vec![job("a"), job("b")], None)
+            .enqueue(Lane::Live, &[job("a"), job("b")], None)
             .unwrap();
-        store
-            .enqueue(Lane::Background, vec![job("c")], None)
-            .unwrap();
+        store.enqueue(Lane::Background, &[job("c")], None).unwrap();
         let jobs = store.next_jobs(1).unwrap();
         store.finish(&jobs).unwrap();
 

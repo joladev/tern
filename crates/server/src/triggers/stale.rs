@@ -40,7 +40,7 @@ impl Stale {
             });
             let position = Position::Stale(after.clone());
             self.store
-                .enqueue(Lane::Background, jobs.collect(), Some(position))?;
+                .enqueue(Lane::Background, &jobs.collect::<Vec<_>>(), Some(position))?;
         }
     }
 }

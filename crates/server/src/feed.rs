@@ -45,7 +45,9 @@ mod tests {
             did: "did:plc:a".parse().unwrap(),
             records: Vec::new(),
         };
-        store.enqueue_feed(vec![job.clone()], None).unwrap();
+        store
+            .enqueue_feed(std::slice::from_ref(&job), None)
+            .unwrap();
 
         tokio::spawn(Feed { store, writer }.run());
 

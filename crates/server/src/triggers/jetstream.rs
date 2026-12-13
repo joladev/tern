@@ -23,7 +23,7 @@ impl Jetstream {
                 did: event.did,
                 kind: seen(event.kind),
             };
-            self.store.enqueue(Lane::Live, vec![job], Some(position))?;
+            self.store.enqueue(Lane::Live, &[job], Some(position))?;
         }
     }
 }

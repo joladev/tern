@@ -253,7 +253,7 @@ impl Writer {
         let handle = account.searchable_handle()?;
         let profile = account.profile.as_ref();
         if let Some(profile) = profile
-            && let Some(self_labels) = profile.self_labels.clone()
+            && let Some(self_labels) = profile.self_labels.as_ref()
         {
             labels.extend(self_labels.labels(did));
         }
@@ -431,7 +431,7 @@ mod tests {
                 did: did(name),
                 kind,
             };
-            self.store.enqueue(Lane::Live, vec![job], None).unwrap();
+            self.store.enqueue(Lane::Live, &[job], None).unwrap();
             self.round(fetched);
         }
 
@@ -449,7 +449,7 @@ mod tests {
                 did: did(name),
                 records: vec![record],
             };
-            self.store.enqueue_feed(vec![job], None).unwrap();
+            self.store.enqueue_feed(&[job], None).unwrap();
             let jobs = self.store.next_feed_jobs(10).unwrap();
             self.writer.apply_feed(jobs).unwrap();
             self.writer.commit().unwrap();

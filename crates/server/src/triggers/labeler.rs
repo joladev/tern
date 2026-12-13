@@ -36,7 +36,7 @@ impl Labeler {
                 labeler: self.labeler.clone(),
                 seq,
             };
-            self.store.enqueue_feed(jobs, Some(position))?;
+            self.store.enqueue_feed(&jobs, Some(position))?;
             position_saved = Instant::now();
         }
     }

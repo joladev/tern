@@ -47,7 +47,8 @@ impl Backfill {
             };
             let position = Position::Backfill(progress);
             let jobs = self.jobs_for_unknown(active)?;
-            self.store.enqueue(Lane::Background, jobs, Some(position))?;
+            self.store
+                .enqueue(Lane::Background, &jobs, Some(position))?;
 
             let Some(next) = page.cursor else {
                 metrics::gauge!("tern_backfill_finished").set(1.0);

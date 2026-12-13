@@ -117,7 +117,7 @@ mod tests {
             kind: JobKind::Refresh,
         };
         let jobs = vec![job("a"), job("a"), job("b")];
-        store.enqueue(Lane::Live, jobs, None).unwrap();
+        store.enqueue(Lane::Live, &jobs, None).unwrap();
 
         let round = refresh.round(store.next_jobs(10).unwrap()).await;
 

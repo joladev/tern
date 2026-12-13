@@ -12,7 +12,7 @@ const EPOCH: &str = "1970-01-01T00:00:00.000Z";
 const MAX_DISPLAY_NAME_BYTES: usize = 640;
 
 #[derive(Clone, Debug, Deserialize, Eq, Hash, Ord, PartialEq, PartialOrd, Serialize)]
-#[serde(try_from = "String", into = "String")]
+#[serde(try_from = "String")]
 pub struct Did(String);
 
 impl Did {
@@ -40,12 +40,6 @@ impl std::str::FromStr for Did {
     }
 }
 
-impl From<Did> for String {
-    fn from(did: Did) -> String {
-        did.0
-    }
-}
-
 impl fmt::Display for Did {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
@@ -53,7 +47,7 @@ impl fmt::Display for Did {
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(try_from = "String", into = "String")]
+#[serde(try_from = "String")]
 pub struct Handle(String);
 
 impl Handle {
@@ -82,73 +76,17 @@ impl std::str::FromStr for Handle {
     }
 }
 
-impl From<Handle> for String {
-    fn from(handle: Handle) -> String {
-        handle.0
-    }
-}
-
 impl fmt::Display for Handle {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
 }
 
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(try_from = "String", into = "String")]
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(try_from = "String")]
 pub struct Datetime {
     text: String,
     timestamp: jiff::Timestamp,
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct PdsUrl(String);
-
-impl PdsUrl {
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl TryFrom<String> for PdsUrl {
-    type Error = ParseError;
-
-    fn try_from(value: String) -> Result<Self, Self::Error> {
-        if (value.starts_with("https://") || value.starts_with("http://")) && value.is_ascii() {
-            return Ok(PdsUrl(value));
-        }
-        Err(ParseError::PdsUrl(value))
-    }
-}
-
-impl std::str::FromStr for PdsUrl {
-    type Err = ParseError;
-
-    fn from_str(text: &str) -> Result<PdsUrl, ParseError> {
-        PdsUrl::try_from(text.to_owned())
-    }
-}
-
-impl From<PdsUrl> for String {
-    fn from(pds_url: PdsUrl) -> String {
-        pds_url.0
-    }
-}
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-pub struct SigningKey(pub String);
-
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-pub struct MiniDoc {
-    #[serde(deserialize_with = "handle_or_none")]
-    pub handle: Option<Handle>,
-    pub pds: PdsUrl,
-    pub signing_key: SigningKey,
-}
-
-fn handle_or_none<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Handle>, D::Error> {
-    String::deserialize(deserializer).map(|handle| Handle::try_from(handle).ok())
 }
 
 impl Datetime {
@@ -180,10 +118,54 @@ impl std::str::FromStr for Datetime {
     }
 }
 
-impl From<Datetime> for String {
-    fn from(datetime: Datetime) -> String {
-        datetime.text
+impl Serialize for Datetime {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.text)
     }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(try_from = "String")]
+pub struct PdsUrl(String);
+
+impl PdsUrl {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for PdsUrl {
+    type Error = ParseError;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        if (value.starts_with("https://") || value.starts_with("http://")) && value.is_ascii() {
+            return Ok(PdsUrl(value));
+        }
+        Err(ParseError::PdsUrl(value))
+    }
+}
+
+impl std::str::FromStr for PdsUrl {
+    type Err = ParseError;
+
+    fn from_str(text: &str) -> Result<PdsUrl, ParseError> {
+        PdsUrl::try_from(text.to_owned())
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct SigningKey(pub String);
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct MiniDoc {
+    #[serde(deserialize_with = "handle_or_none")]
+    pub handle: Option<Handle>,
+    pub pds: PdsUrl,
+    pub signing_key: SigningKey,
+}
+
+fn handle_or_none<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Handle>, D::Error> {
+    String::deserialize(deserializer).map(|handle| Handle::try_from(handle).ok())
 }
 
 #[derive(Debug, thiserror::Error)]

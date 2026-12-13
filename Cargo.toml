@@ -11,12 +11,12 @@ license = "Apache-2.0"
 [workspace.dependencies]
 anyhow = "1"
 arc-swap = "1"
-axum = { version = "0.8", features = ["ws"] }
+axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
 ciborium = "0.2"
-clap = { version = "4", features = ["derive", "env"] }
+clap = { version = "4", default-features = false, features = ["std", "help", "usage", "error-context", "derive", "env"] }
 fjall = "3"
 futures-util = "0.3"
-jiff = "1"
+jiff = { version = "1", default-features = false, features = ["std"] }
 metrics = "0.25"
 metrics-exporter-prometheus = { version = "0.19", default-features = false }
 postcard = { version = "1", features = ["use-std"] }
@@ -24,7 +24,7 @@ regex = "1"
 reqwest = { version = "0.13", default-features = false, features = ["json", "query", "rustls", "hickory-dns"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tantivy = "0.27"
+tantivy = { version = "0.27", default-features = false, features = ["mmap", "lz4-compression", "columnar-zstd-compression"] }
 tempfile = "3"
 thiserror = "2"
 tikv-jemallocator = "0.8"

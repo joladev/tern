@@ -105,7 +105,7 @@ impl Reader {
             self.phrase_matches(&snapshot, &words, limit)?
         };
 
-        distinct(matches, limit)
+        distinct(&matches, limit)
             .into_iter()
             .map(|address| self.actor(&snapshot.searcher, address))
             .collect()
@@ -253,7 +253,7 @@ fn is_domain(word: &str) -> bool {
     word.contains('.')
 }
 
-fn distinct(matches: Vec<Match>, limit: usize) -> Vec<DocAddress> {
+fn distinct(matches: &[Match], limit: usize) -> Vec<DocAddress> {
     let mut addresses = Vec::with_capacity(limit);
     for found in matches {
         if addresses.len() == limit {

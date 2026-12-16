@@ -1,7 +1,7 @@
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use fjall::Keyspace;
-use types::{Did, Job, LabelJob};
+use types::{Did, Job, JobKey, LabelJob};
 
 use crate::codec::{self, Stored};
 use crate::{BackfillProgress, Error, Store};
@@ -13,8 +13,6 @@ const LABELER_POSITION: &str = "position:labeler:";
 const KEY_LEN: usize = 9;
 const FEED_LANE: usize = 2;
 const LANES: usize = 3;
-
-type Key = [u8; KEY_LEN];
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Lane {
@@ -42,7 +40,7 @@ pub enum Position {
 
 #[derive(Debug, PartialEq)]
 pub struct Queued<T = Job> {
-    key: Key,
+    pub key: JobKey,
     pub job: T,
 }
 
@@ -151,7 +149,7 @@ impl Store {
     pub fn finish<T>(&self, jobs: &[Queued<T>]) -> Result<(), Error> {
         let mut batch = self.database.batch();
         for job in jobs {
-            batch.remove(&self.queue, job.key);
+            batch.remove(&self.queue, job.key.0);
         }
         batch.commit()?;
         for job in jobs {
@@ -196,7 +194,7 @@ impl Store {
         Ok(Some(codec::decode(&bytes)?))
     }
 
-    fn next_key(&self, lane: usize) -> Key {
+    fn next_key(&self, lane: usize) -> [u8; KEY_LEN] {
         let sequence = self
             .queue_state
             .next_sequence
@@ -209,32 +207,33 @@ fn labeler_position_key(labeler: &Did) -> String {
     format!("{LABELER_POSITION}{labeler}")
 }
 
-fn key(lane: usize, sequence: u64) -> Key {
+fn key(lane: usize, sequence: u64) -> [u8; KEY_LEN] {
     let mut key = [0; KEY_LEN];
     key[0] = lane as u8;
     key[1..].copy_from_slice(&sequence.to_be_bytes());
     key
 }
 
-fn parse_key(bytes: &[u8]) -> Result<Key, Error> {
-    let key: Key = bytes.try_into().map_err(|_| Error::BadQueueKey)?;
+fn parse_key(bytes: &[u8]) -> Result<JobKey, Error> {
+    let array: [u8; KEY_LEN] = bytes.try_into().map_err(|_| Error::BadQueueKey)?;
+    let key = JobKey(array);
     if lane_of(&key) >= LANES {
         return Err(Error::BadQueueKey);
     }
     Ok(key)
 }
 
-fn lane_of(key: &Key) -> usize {
-    usize::from(key[0])
+fn lane_of(key: &JobKey) -> usize {
+    usize::from(key.0[0])
 }
 
 pub(crate) fn in_feed_lane(key: &[u8]) -> Result<bool, Error> {
     Ok(lane_of(&parse_key(key)?) == FEED_LANE)
 }
 
-fn sequence(key: &Key) -> u64 {
+fn sequence(key: &JobKey) -> u64 {
     let mut sequence = [0; 8];
-    sequence.copy_from_slice(&key[1..]);
+    sequence.copy_from_slice(&key.0[1..]);
     u64::from_be_bytes(sequence)
 }
 

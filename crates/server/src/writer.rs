@@ -6,10 +6,7 @@ use search::Actor;
 use store::{Queued, Store};
 use tokio::sync::mpsc;
 use tokio::task::block_in_place;
-use types::{
-    Account, Did, Enrichment, Facts, Fetched, Label, LabelJob, LabelRecord, ProfileChange, Status,
-    VerificationChange,
-};
+use types::{Account, Change, ChangeKind, Did, Enrichment, Facts, Fetched, Label, LabelJob};
 
 use crate::score;
 
@@ -131,16 +128,31 @@ impl Writer {
         Ok(())
     }
 
+    fn apply_change(&mut self, change: Change) -> anyhow::Result<()> {
+        let did = change.did.clone();
+        let current_document = self.document(&did)?;
+        self.store.write(change)?;
+        self.reindex(&did, current_document)
+    }
+
     fn apply_round(&mut self, round: Round) -> anyhow::Result<()> {
         for mut queued in round.jobs {
-            let did = &queued.job.did;
+            let did = queued.job.did.clone();
             let kind = std::mem::take(&mut queued.job.kind);
             let fetched = round
                 .fetched
                 .iter()
-                .filter_map(|fetched| fetched.facts.get(did).cloned());
+                .filter_map(|fetched| fetched.facts.get(&did).cloned());
             let facts = fetched.fold(kind.into(), Facts::or);
-            self.apply_facts(did, facts)?;
+            let change = Change {
+                key: queued.key,
+                kind: ChangeKind::Facts {
+                    facts: Box::new(facts),
+                    fetched_at: now(),
+                },
+                did,
+            };
+            self.apply_change(change)?;
             self.finished.push(queued);
         }
         self.has_changes = true;
@@ -149,23 +161,16 @@ impl Writer {
 
     fn apply_feed(&mut self, jobs: Vec<Queued<LabelJob>>) -> anyhow::Result<()> {
         for queued in jobs {
-            self.apply_records(&queued.job.did, &queued.job.records)?;
+            let change = Change {
+                key: queued.key,
+                kind: ChangeKind::Labels(queued.job.records.clone()),
+                did: queued.job.did.clone(),
+            };
+            self.apply_change(change)?;
             self.finished_feed.push(queued);
         }
         self.has_changes = true;
         Ok(())
-    }
-
-    fn apply_facts(&self, did: &Did, facts: Facts) -> anyhow::Result<()> {
-        let before = self.document(did)?;
-        self.save(did, facts)?;
-        self.reindex(did, before)
-    }
-
-    fn apply_records(&self, did: &Did, records: &[LabelRecord]) -> anyhow::Result<()> {
-        let before = self.document(did)?;
-        self.store.store_label_records(did, records)?;
-        self.reindex(did, before)
     }
 
     fn reindex(&self, did: &Did, before: Option<(Actor, u64)>) -> anyhow::Result<()> {
@@ -176,56 +181,6 @@ impl Writer {
         match after {
             Some((actor, score)) => self.index.upsert(&actor, score)?,
             None => self.index.remove(did),
-        }
-        Ok(())
-    }
-
-    fn save(&self, did: &Did, facts: Facts) -> anyhow::Result<()> {
-        if facts.status == Some(Status::Deleted) {
-            return Ok(self.store.blank_account(did)?);
-        }
-        let stored = self.store.account(did)?;
-        let mut account = stored.clone().unwrap_or_default();
-        if let Some(status) = facts.status {
-            account.active = status == Status::Active;
-        }
-        // Live jobs run before background jobs, so if an account is deleted
-        // just after it's scheduled for a weekly refresh, we would refresh
-        // a deleted/inactive account. The Bluesky AppView is also cached
-        // and can be behind, so it might return conflicting information.
-        // This check protects us from accidentally reviving inactive accounts.
-        if account.active {
-            if let Some(doc) = facts.mini_doc {
-                account.handle = doc.handle;
-                account.pds_url = Some(doc.pds);
-                account.signing_key = Some(doc.signing_key)
-            }
-            match facts.profile {
-                Some(ProfileChange::Found(profile)) => {
-                    account.profile = Some(profile);
-                }
-                Some(ProfileChange::Removed) => {
-                    account.profile = None;
-                }
-                None => {}
-            }
-            match facts.verification {
-                Some(VerificationChange::Found(verification)) => {
-                    account.verification = Some(verification);
-                }
-                Some(VerificationChange::Removed) => {
-                    account.verification = None;
-                }
-                None => {}
-            }
-            let enrichment = match facts.enrichment {
-                Some(enrichment) => enrichment,
-                None => self.store.enrichment(did)?,
-            };
-            self.store.put_enrichment(did, &enrichment, now())?;
-        }
-        if stored.as_ref() != Some(&account) {
-            self.store.put_account(did, &account)?;
         }
         Ok(())
     }
@@ -301,8 +256,8 @@ fn now() -> i64 {
 mod tests {
     use store::Lane;
     use types::{
-        AppviewVerification, Datetime, Handle, Job, JobKind, MiniDoc, Profile, SelfLabels,
-        SigningKey, VerificationState,
+        AppviewVerification, Datetime, Handle, Job, JobKind, LabelRecord, MiniDoc, Profile,
+        ProfileChange, SelfLabels, SigningKey, Status, VerificationChange, VerificationState,
     };
 
     use super::*;

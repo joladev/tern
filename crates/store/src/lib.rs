@@ -2,6 +2,7 @@ mod codec;
 mod migration;
 mod queue;
 pub mod snapshots;
+mod writer;
 
 use std::iter::Peekable;
 use std::ops::Bound;
@@ -117,28 +118,6 @@ impl Store {
         batch.insert(&self.accounts, did.as_str(), codec::encode(&blank)?);
         batch.remove(&self.enrichment, did.as_str());
         Ok(batch.commit()?)
-    }
-
-    pub fn store_label_records(&self, did: &Did, records: &[LabelRecord]) -> Result<(), Error> {
-        let stored = self.label_records(did)?;
-        let mut kept = stored.clone();
-        for record in records {
-            let same = kept
-                .iter_mut()
-                .find(|kept| kept.label.is_same_label(&record.label));
-            match same {
-                Some(kept) if record.label.cts.timestamp() > kept.label.cts.timestamp() => {
-                    *kept = record.clone();
-                }
-                Some(_) => {}
-                None => kept.push(record.clone()),
-            }
-        }
-        if kept != stored {
-            let value = codec::encode(&kept)?;
-            self.labels.insert(did.as_str(), value)?;
-        }
-        Ok(())
     }
 
     pub fn labels(&self, did: &Did) -> Result<Vec<Label>, Error> {
@@ -326,7 +305,7 @@ mod tests {
         store.put_account(&alice, &account("alice.test")).unwrap();
         store.put_enrichment(&alice, &enrichment, 10).unwrap();
         store
-            .store_label_records(&alice, &[issued(label("spam"))])
+            .write_labels(&alice, &[issued(label("spam"))])
             .unwrap();
 
         store.blank_account(&alice).unwrap();
@@ -358,47 +337,6 @@ mod tests {
         }
     }
 
-    fn withdrawn(label: Label) -> LabelRecord {
-        let cts = "2026-02-01T00:00:00Z".parse().unwrap();
-        LabelRecord {
-            label: Label { cts, ..label },
-            withdrawn: true,
-        }
-    }
-
-    #[test]
-    fn newer_label_record_replaces_older() {
-        let (_dir, store) = open();
-        let alice = did("alice");
-        let spam = issued(label("spam"));
-
-        store
-            .store_label_records(&alice, std::slice::from_ref(&spam))
-            .unwrap();
-        assert_eq!(store.labels(&alice).unwrap(), [label("spam")]);
-
-        store
-            .store_label_records(&alice, &[withdrawn(label("spam")), spam])
-            .unwrap();
-        assert!(store.labels(&alice).unwrap().is_empty());
-    }
-
-    #[test]
-    fn withdrawal_only_applies_to_same_version() {
-        let (_dir, store) = open();
-        let alice = did("alice");
-        let version = |cid: &str| Label {
-            cid: Some(cid.to_owned()),
-            ..label("porn")
-        };
-
-        store
-            .store_label_records(&alice, &[issued(version("a")), withdrawn(version("b"))])
-            .unwrap();
-
-        assert_eq!(store.labels(&alice).unwrap(), [version("a")]);
-    }
-
     #[test]
     fn listed_accounts_include_labels() {
         let (_dir, store) = open();
@@ -406,7 +344,7 @@ mod tests {
             store.put_account(&did(name), &account("x.test")).unwrap();
         }
         store
-            .store_label_records(&did("b"), &[issued(label("spam"))])
+            .write_labels(&did("b"), &[issued(label("spam"))])
             .unwrap();
 
         let rows = store.accounts_after(Some(&did("a")), 10).unwrap();

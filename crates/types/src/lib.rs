@@ -497,6 +497,22 @@ pub struct Fetched {
     pub failed: Vec<Did>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct JobKey(pub [u8; 9]);
+
+#[derive(Debug, PartialEq)]
+pub enum ChangeKind {
+    Facts { facts: Box<Facts>, fetched_at: i64 },
+    Labels(Vec<LabelRecord>),
+}
+
+#[derive(Debug, PartialEq)]
+pub struct Change {
+    pub key: JobKey,
+    pub kind: ChangeKind,
+    pub did: Did,
+}
+
 pub fn error_chain(error: &(dyn Error + 'static)) -> String {
     iter::successors(Some(error), |&error| error.source())
         .map(ToString::to_string)

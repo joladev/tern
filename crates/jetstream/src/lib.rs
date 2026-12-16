@@ -11,6 +11,7 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::http::{HeaderValue, StatusCode};
 use tokio_tungstenite::tungstenite::{self, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+use types::error_chain;
 
 pub use event::{Event, EventKind, Frame, ParseError};
 
@@ -136,7 +137,7 @@ impl Connection {
                     break;
                 }
                 Err(err) => {
-                    tracing::warn!(error = %err, "skipping Jetstream frame");
+                    tracing::warn!(error = %error_chain(&err), "skipping Jetstream frame");
                 }
             }
         }

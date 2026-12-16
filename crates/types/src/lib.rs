@@ -1,7 +1,9 @@
 mod slurs;
 
 use std::collections::HashMap;
+use std::error::Error;
 use std::fmt;
+use std::iter;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -493,6 +495,13 @@ pub enum JobKind {
 pub struct Fetched {
     pub facts: HashMap<Did, Facts>,
     pub failed: Vec<Did>,
+}
+
+pub fn error_chain(error: &(dyn Error + 'static)) -> String {
+    iter::successors(Some(error), |&error| error.source())
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(": ")
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use appview::{MAX_ACCOUNTS_PER_CALL, ProfileView};
 use futures_util::future::BoxFuture;
 use futures_util::stream::{self, StreamExt};
-use types::{Did, Enrichment, Facts, Fetched, Job, VerificationChange};
+use types::{Did, Enrichment, Facts, Fetched, Job, VerificationChange, error_chain};
 
 use crate::sources::{distinct_dids, timed};
 
@@ -48,8 +48,7 @@ impl Appview {
                     fetched.facts.extend(fact_map)
                 }
                 Err(err) => {
-                    let error = &err as &dyn std::error::Error;
-                    tracing::warn!(error, "AppView call failed");
+                    tracing::warn!(error = %error_chain(&err), "AppView call failed");
                     fetched.failed.extend_from_slice(dids);
                 }
             }
@@ -73,8 +72,7 @@ impl Appview {
                     }
                 }
                 Err(err) => {
-                    let error = &err as &dyn std::error::Error;
-                    tracing::warn!(%did, error, "Relay call failed");
+                    tracing::warn!(%did, error = %error_chain(&err), "Relay call failed");
                     fetched.failed.push(did.clone());
                 }
             };

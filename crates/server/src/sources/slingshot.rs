@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use futures_util::future::BoxFuture;
 use futures_util::stream::{self, StreamExt};
 use slingshot::{Client, Error, ProfileResult};
-use types::{Did, Facts, Fetched, Job, JobKind, MiniDoc, ProfileChange};
+use types::{Did, Facts, Fetched, Job, JobKind, MiniDoc, ProfileChange, error_chain};
 
 use crate::sources::{distinct_dids, timed};
 
@@ -73,8 +73,7 @@ where
                 fetched.facts.insert(did, facts);
             }
             Err(err) => {
-                let error = &err as &dyn std::error::Error;
-                tracing::warn!(%did, error, "Slingshot call failed");
+                tracing::warn!(%did, error = %error_chain(&err), "Slingshot call failed");
                 fetched.failed.push(did);
             }
         }

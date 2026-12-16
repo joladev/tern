@@ -10,7 +10,7 @@ use tokio::sync::mpsc;
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
-use types::Did;
+use types::{Did, error_chain};
 
 pub use frame::{Frame, Labels, ParseError};
 
@@ -178,8 +178,7 @@ impl Connection {
                     return None;
                 }
                 Err(err) => {
-                    let error = &err as &dyn std::error::Error;
-                    tracing::warn!(labeler = %self.labeler, error, "dropping the labeler connection");
+                    tracing::warn!(labeler = %self.labeler, error = %error_chain(&err), "dropping the labeler connection");
                     return None;
                 }
             }
@@ -190,8 +189,7 @@ impl Connection {
         let endpoint = match self.endpoint().await {
             Ok(endpoint) => endpoint,
             Err(err) => {
-                let error = &err as &dyn std::error::Error;
-                tracing::warn!(labeler = %self.labeler, error, "failed to find the labeler");
+                tracing::warn!(labeler = %self.labeler, error = %error_chain(&err), "failed to find the labeler");
                 return None;
             }
         };

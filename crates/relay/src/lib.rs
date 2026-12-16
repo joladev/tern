@@ -7,6 +7,8 @@ use types::{Did, Status};
 const REPO_STATUS_PATH: &str = "/xrpc/com.atproto.sync.getRepoStatus";
 const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const HTTP_TIMEOUT: Duration = Duration::from_secs(5);
+// Bluesky relay sits behind a load balancer that closes connections at 15s.
+const HTTP_IDLE_TIMEOUT: Duration = Duration::from_secs(14);
 
 #[derive(Clone)]
 pub struct Client {
@@ -50,6 +52,7 @@ impl Client {
             .user_agent(user_agent)
             .connect_timeout(HTTP_CONNECT_TIMEOUT)
             .timeout(HTTP_TIMEOUT)
+            .pool_idle_timeout(HTTP_IDLE_TIMEOUT)
             .build()?;
 
         Ok(Client { http, base_url })

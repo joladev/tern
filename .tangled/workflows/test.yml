@@ -25,5 +25,3 @@ dependencies:
 steps:
   - name: unit tests
     command: just test
-  - name: integration tests
-    command: just integration

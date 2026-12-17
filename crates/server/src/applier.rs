@@ -6,7 +6,7 @@ use search::{Actor, Writer};
 use store::Store;
 use tokio::sync::mpsc;
 use tokio::task::block_in_place;
-use types::{Account, Batch, Change, Did, Enrichment, JobKey, Label};
+use types::{Account, Change, Did, Enrichment, JobKey, Label};
 
 use crate::score;
 
@@ -36,7 +36,7 @@ impl Applier {
         }
     }
 
-    pub async fn run(mut self, mut inbox: mpsc::Receiver<Batch>) -> anyhow::Result<()> {
+    pub async fn run(mut self, mut inbox: mpsc::Receiver<Vec<Change>>) -> anyhow::Result<()> {
         if self.index.needs_rebuild() {
             self.start_rebuild()?;
         }
@@ -111,9 +111,8 @@ impl Applier {
         Ok(())
     }
 
-    fn apply_batch(&mut self, batch: Batch) -> anyhow::Result<()> {
-        let changes = batch.changes;
-        for change in changes {
+    fn apply_batch(&mut self, batch: Vec<Change>) -> anyhow::Result<()> {
+        for change in batch {
             let key = change.key;
             self.apply_change(change)?;
             self.finished_job_keys.push(key);

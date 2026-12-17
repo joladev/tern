@@ -6,7 +6,7 @@ use futures_util::future::join_all;
 use store::{Lane, Queued, Store};
 use tokio::sync::mpsc;
 use tokio::time::sleep;
-use types::{Batch, Change, ChangeKind, Facts, Fetched, Job};
+use types::{Change, ChangeKind, Facts, Fetched, Job};
 
 use crate::sources::Source;
 
@@ -16,7 +16,7 @@ const IDLE_PAUSE: Duration = Duration::from_millis(100);
 pub struct Refresh {
     pub store: Arc<Store>,
     pub sources: Vec<Box<dyn Source>>,
-    pub batches: mpsc::Sender<Batch>,
+    pub batches: mpsc::Sender<Vec<Change>>,
 }
 
 impl Refresh {
@@ -61,8 +61,8 @@ async fn request(source: &dyn Source, jobs: &[&Job]) -> Fetched {
     fetched
 }
 
-pub(crate) fn batch_from_queued(queued: Vec<Queued>, fetched: Vec<Fetched>) -> Batch {
-    let changes: Vec<Change> = queued
+pub(crate) fn batch_from_queued(queued: Vec<Queued>, fetched: Vec<Fetched>) -> Vec<Change> {
+    queued
         .into_iter()
         .map(|mut queued| {
             let did = queued.job.did.clone();
@@ -80,8 +80,7 @@ pub(crate) fn batch_from_queued(queued: Vec<Queued>, fetched: Vec<Fetched>) -> B
                 did,
             }
         })
-        .collect();
-    Batch { changes }
+        .collect()
 }
 
 fn now() -> i64 {
@@ -144,6 +143,6 @@ mod tests {
 
         let result = outbox.recv().await.expect("there is a result");
 
-        assert_eq!(result.changes.len(), 3);
+        assert_eq!(result.len(), 3);
     }
 }

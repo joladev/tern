@@ -513,10 +513,6 @@ pub struct Change {
     pub did: Did,
 }
 
-pub struct Batch {
-    pub changes: Vec<Change>,
-}
-
 pub fn error_chain(error: &(dyn Error + 'static)) -> String {
     iter::successors(Some(error), |&error| error.source())
         .map(ToString::to_string)

@@ -5,14 +5,14 @@ use anyhow::Context as _;
 use store::{Queued, Store};
 use tokio::sync::mpsc;
 use tokio::time::sleep;
-use types::{Batch, Change, ChangeKind, LabelJob};
+use types::{Change, ChangeKind, LabelJob};
 
 const BATCH_SIZE: usize = 200;
 const IDLE_PAUSE: Duration = Duration::from_millis(100);
 
 pub struct Feed {
     pub store: Arc<Store>,
-    pub batches: mpsc::Sender<Batch>,
+    pub batches: mpsc::Sender<Vec<Change>>,
 }
 
 impl Feed {
@@ -33,16 +33,14 @@ impl Feed {
     }
 }
 
-pub(crate) fn batch_from_label_job(jobs: Vec<Queued<LabelJob>>) -> Batch {
-    let changes: Vec<Change> = jobs
-        .into_iter()
+pub(crate) fn batch_from_label_job(jobs: Vec<Queued<LabelJob>>) -> Vec<Change> {
+    jobs.into_iter()
         .map(|queued| Change {
             key: queued.key,
             kind: ChangeKind::Labels(queued.job.records),
             did: queued.job.did,
         })
-        .collect();
-    Batch { changes }
+        .collect()
 }
 
 #[cfg(test)]
@@ -68,6 +66,6 @@ mod tests {
         tokio::spawn(Feed { store, batches }.run());
 
         let batch = outbox.recv().await.unwrap();
-        assert_eq!(batch.changes[0].kind, change_kind);
+        assert_eq!(batch[0].kind, change_kind);
     }
 }

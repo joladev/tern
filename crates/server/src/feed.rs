@@ -5,14 +5,14 @@ use anyhow::Context as _;
 use store::{Queued, Store};
 use tokio::sync::mpsc;
 use tokio::time::sleep;
-use types::LabelJob;
+use types::{Batch, Change, ChangeKind, LabelJob};
 
 const BATCH_SIZE: usize = 200;
 const IDLE_PAUSE: Duration = Duration::from_millis(100);
 
 pub struct Feed {
     pub store: Arc<Store>,
-    pub writer: mpsc::Sender<Vec<Queued<LabelJob>>>,
+    pub batches: mpsc::Sender<Batch>,
 }
 
 impl Feed {
@@ -25,33 +25,49 @@ impl Feed {
                 sleep(IDLE_PAUSE).await;
                 continue;
             }
+            let batch = batch_from_label_job(jobs);
 
-            let sent = self.writer.send(jobs).await;
-            sent.context("the writer stopped")?;
+            let sent = self.batches.send(batch).await;
+            sent.context("the applier stopped")?;
         }
     }
+}
+
+pub(crate) fn batch_from_label_job(jobs: Vec<Queued<LabelJob>>) -> Batch {
+    let changes: Vec<Change> = jobs
+        .into_iter()
+        .map(|queued| Change {
+            key: queued.key,
+            kind: ChangeKind::Labels(queued.job.records),
+            did: queued.job.did,
+        })
+        .collect();
+    Batch { changes }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    use types::ChangeKind;
+
     #[tokio::test]
-    async fn jobs_in_the_feed_lane_are_handed_directly_to_the_writer() {
+    async fn jobs_in_the_feed_lane_are_handed_directly_to_the_applier() {
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(Store::open(dir.path()).unwrap());
-        let (writer, mut inbox) = mpsc::channel(1);
+        let (batches, mut outbox) = mpsc::channel(1);
         let job = LabelJob {
             did: "did:plc:a".parse().unwrap(),
             records: Vec::new(),
         };
+        let change_kind = ChangeKind::Labels(Vec::new());
         store
             .enqueue_feed(std::slice::from_ref(&job), None)
             .unwrap();
 
-        tokio::spawn(Feed { store, writer }.run());
+        tokio::spawn(Feed { store, batches }.run());
 
-        let batch = inbox.recv().await.unwrap();
-        assert_eq!(batch[0].job, job);
+        let batch = outbox.recv().await.unwrap();
+        assert_eq!(batch.changes[0].kind, change_kind);
     }
 }

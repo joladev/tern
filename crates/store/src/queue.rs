@@ -146,14 +146,14 @@ impl Store {
         Ok(jobs)
     }
 
-    pub fn finish<T>(&self, jobs: &[Queued<T>]) -> Result<(), Error> {
+    pub fn finish(&self, job_keys: &[JobKey]) -> Result<(), Error> {
         let mut batch = self.database.batch();
-        for job in jobs {
-            batch.remove(&self.queue, job.key.0);
+        for job_key in job_keys {
+            batch.remove(&self.queue, job_key.0);
         }
         batch.commit()?;
-        for job in jobs {
-            self.queue_state.depths[lane_of(&job.key)].fetch_sub(1, Ordering::Relaxed);
+        for job_key in job_keys {
+            self.queue_state.depths[lane_of(job_key)].fetch_sub(1, Ordering::Relaxed);
         }
         Ok(())
     }
@@ -323,7 +323,8 @@ mod tests {
         let mut jobs = store.next_jobs(10).unwrap();
         let unfinished = jobs.split_off(1);
 
-        store.finish(&jobs).unwrap();
+        let keys: Vec<JobKey> = jobs.iter().map(|job| job.key).collect();
+        store.finish(&keys).unwrap();
         store.persist().unwrap();
         drop(store);
         let store = Store::open(dir.path()).unwrap();
@@ -372,7 +373,8 @@ mod tests {
             .unwrap();
         store.enqueue(Lane::Background, &[job("c")], None).unwrap();
         let jobs = store.next_jobs(1).unwrap();
-        store.finish(&jobs).unwrap();
+        let keys: Vec<JobKey> = jobs.iter().map(|job| job.key).collect();
+        store.finish(&keys).unwrap();
 
         assert_eq!(store.queue_depth(Lane::Live), 1);
         assert_eq!(store.queue_depth(Lane::Background), 1);

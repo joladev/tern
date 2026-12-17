@@ -108,7 +108,7 @@ backfill (once) ┼─ add jobs ─> work queue ─> refresh ── asks all at 
 stale scan ─────┘              (in fjall)       │                           Slingshot profile record
                                                 │                           Bluesky AppView
                                                 ▼
-                                             writer ──> fjall
+                                             applier ──> fjall
                                                    └──> Tantivy ──> HTTP API
 ```
 

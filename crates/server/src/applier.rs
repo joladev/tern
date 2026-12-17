@@ -2,68 +2,51 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Context as _;
-use search::Actor;
-use store::{Queued, Store};
+use search::{Actor, Writer};
+use store::Store;
 use tokio::sync::mpsc;
 use tokio::task::block_in_place;
-use types::{Account, Change, ChangeKind, Did, Enrichment, Facts, Fetched, Label, LabelJob};
+use types::{Account, Batch, Change, Did, Enrichment, JobKey, Label};
 
 use crate::score;
 
 const REBUILD_CHUNK: usize = 1000;
 const COMMIT_INTERVAL: Duration = Duration::from_secs(1);
 
-pub struct Round {
-    pub jobs: Vec<Queued>,
-    pub fetched: Vec<Fetched>,
-}
-
-pub struct Writer {
+pub struct Applier {
     store: Arc<Store>,
-    index: search::Writer,
+    index: Writer,
     has_changes: bool,
     rebuild: Option<Rebuild>,
-    finished: Vec<Queued>,
-    finished_feed: Vec<Queued<LabelJob>>,
+    finished_job_keys: Vec<JobKey>,
 }
 
 struct Rebuild {
     after: Option<Did>,
 }
 
-impl Writer {
-    pub fn new(store: Arc<Store>, index: search::Writer) -> Writer {
-        Writer {
+impl Applier {
+    pub fn new(store: Arc<Store>, index: Writer) -> Applier {
+        Applier {
             store,
             index,
             has_changes: false,
             rebuild: None,
-            finished: Vec::new(),
-            finished_feed: Vec::new(),
+            finished_job_keys: Vec::new(),
         }
     }
 
-    pub async fn run(
-        mut self,
-        mut inbox: mpsc::Receiver<Round>,
-        mut feed: mpsc::Receiver<Vec<Queued<LabelJob>>>,
-    ) -> anyhow::Result<()> {
+    pub async fn run(mut self, mut inbox: mpsc::Receiver<Batch>) -> anyhow::Result<()> {
         if self.index.needs_rebuild() {
             self.start_rebuild()?;
         }
         let mut commit = tokio::time::interval(COMMIT_INTERVAL);
         loop {
             tokio::select! {
-                round = inbox.recv() => match round {
-                    Some(round) => block_in_place(|| self.apply_round(round))?,
+                batch = inbox.recv() => match batch {
+                    Some(batch) => block_in_place(|| self.apply_batch(batch))?,
                     None => break,
                 },
-                // To avoid slowing down refresh work, the feed channel is
-                // only read when the writer has no other work to do. In practice
-                // this will be between refreshes.
-                Some(jobs) = feed.recv(), if inbox.is_empty() => {
-                    block_in_place(|| self.apply_feed(jobs))?;
-                }
                 _ = commit.tick() => block_in_place(|| self.commit())?,
                 () = std::future::ready(()), if self.rebuild.is_some() => {
                     block_in_place(|| self.rebuild_step())?;
@@ -128,49 +111,22 @@ impl Writer {
         Ok(())
     }
 
+    fn apply_batch(&mut self, batch: Batch) -> anyhow::Result<()> {
+        let changes = batch.changes;
+        for change in changes {
+            let key = change.key;
+            self.apply_change(change)?;
+            self.finished_job_keys.push(key);
+        }
+        self.has_changes = true;
+        Ok(())
+    }
+
     fn apply_change(&mut self, change: Change) -> anyhow::Result<()> {
         let did = change.did.clone();
         let current_document = self.document(&did)?;
         self.store.write(change)?;
         self.reindex(&did, current_document)
-    }
-
-    fn apply_round(&mut self, round: Round) -> anyhow::Result<()> {
-        for mut queued in round.jobs {
-            let did = queued.job.did.clone();
-            let kind = std::mem::take(&mut queued.job.kind);
-            let fetched = round
-                .fetched
-                .iter()
-                .filter_map(|fetched| fetched.facts.get(&did).cloned());
-            let facts = fetched.fold(kind.into(), Facts::or);
-            let change = Change {
-                key: queued.key,
-                kind: ChangeKind::Facts {
-                    facts: Box::new(facts),
-                    fetched_at: now(),
-                },
-                did,
-            };
-            self.apply_change(change)?;
-            self.finished.push(queued);
-        }
-        self.has_changes = true;
-        Ok(())
-    }
-
-    fn apply_feed(&mut self, jobs: Vec<Queued<LabelJob>>) -> anyhow::Result<()> {
-        for queued in jobs {
-            let change = Change {
-                key: queued.key,
-                kind: ChangeKind::Labels(queued.job.records.clone()),
-                did: queued.job.did.clone(),
-            };
-            self.apply_change(change)?;
-            self.finished_feed.push(queued);
-        }
-        self.has_changes = true;
-        Ok(())
     }
 
     fn reindex(&self, did: &Did, before: Option<(Actor, u64)>) -> anyhow::Result<()> {
@@ -237,10 +193,8 @@ impl Writer {
         let start = Instant::now();
         self.store.persist().context("failed to flush the store")?;
         self.index.commit().context("failed to commit the index")?;
-        self.store.finish(&self.finished)?;
-        self.store.finish(&self.finished_feed)?;
-        self.finished.clear();
-        self.finished_feed.clear();
+        self.store.finish(&self.finished_job_keys)?;
+        self.finished_job_keys.clear();
         self.has_changes = false;
         metrics::histogram!("tern_commit_seconds").record(start.elapsed());
         self.record_index();
@@ -256,9 +210,12 @@ fn now() -> i64 {
 mod tests {
     use store::Lane;
     use types::{
-        AppviewVerification, Datetime, Handle, Job, JobKind, LabelRecord, MiniDoc, Profile,
-        ProfileChange, SelfLabels, SigningKey, Status, VerificationChange, VerificationState,
+        AppviewVerification, Datetime, Facts, Fetched, Handle, Job, JobKind, LabelJob, LabelRecord,
+        MiniDoc, Profile, ProfileChange, SelfLabels, SigningKey, Status, VerificationChange,
+        VerificationState,
     };
+
+    use crate::{feed::batch_from_label_job, refresh::batch_from_queued};
 
     use super::*;
 
@@ -266,19 +223,19 @@ mod tests {
         _dir: tempfile::TempDir,
         store: Arc<Store>,
         reader: search::Reader,
-        writer: Writer,
+        applier: Applier,
     }
 
     fn fixture() -> Fixture {
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(Store::open(&dir.path().join("store")).unwrap());
         let (reader, index) = search::open_in_memory().unwrap();
-        let writer = Writer::new(Arc::clone(&store), index);
+        let applier = Applier::new(Arc::clone(&store), index);
         Fixture {
             _dir: dir,
             store,
             reader,
-            writer,
+            applier,
         }
     }
 
@@ -387,16 +344,14 @@ mod tests {
                 kind,
             };
             self.store.enqueue(Lane::Live, &[job], None).unwrap();
-            self.round(fetched);
+            self.batch(fetched);
         }
 
-        fn round(&mut self, fetched: Vec<Fetched>) {
-            let round = Round {
-                jobs: self.store.next_jobs(10).unwrap(),
-                fetched,
-            };
-            self.writer.apply_round(round).unwrap();
-            self.writer.commit().unwrap();
+        fn batch(&mut self, fetched: Vec<Fetched>) {
+            let queued = self.store.next_jobs(10).unwrap();
+            let batch = batch_from_queued(queued, fetched);
+            self.applier.apply_batch(batch).unwrap();
+            self.applier.commit().unwrap();
         }
 
         fn feed(&mut self, name: &str, record: LabelRecord) {
@@ -406,8 +361,9 @@ mod tests {
             };
             self.store.enqueue_feed(&[job], None).unwrap();
             let jobs = self.store.next_feed_jobs(10).unwrap();
-            self.writer.apply_feed(jobs).unwrap();
-            self.writer.commit().unwrap();
+            let batch = batch_from_label_job(jobs);
+            self.applier.apply_batch(batch).unwrap();
+            self.applier.commit().unwrap();
         }
 
         fn refreshed_at(&self, name: &str) -> i64 {
@@ -566,7 +522,7 @@ mod tests {
         fixture.update("a", mini_doc("alice"));
 
         let reader = fixture.reader.clone();
-        fixture.writer.rebuild().unwrap();
+        fixture.applier.rebuild().unwrap();
 
         assert_eq!(reader.search("ali", 10).unwrap().len(), 1);
     }
@@ -576,12 +532,12 @@ mod tests {
         let mut fixture = fixture();
         fixture.update("a", mini_doc("alice"));
 
-        fixture.writer.start_rebuild().unwrap();
+        fixture.applier.start_rebuild().unwrap();
         fixture.run_job("a", status(Status::Deleted));
         fixture.update("b", mini_doc("bob"));
-        fixture.writer.rebuild_step().unwrap();
+        fixture.applier.rebuild_step().unwrap();
 
-        assert!(fixture.writer.rebuild.is_none());
+        assert!(fixture.applier.rebuild.is_none());
         assert!(fixture.found("ali").is_empty());
         assert_eq!(fixture.found("bob"), ["bob.test"]);
     }
@@ -613,8 +569,8 @@ mod tests {
             created_at: None,
             verification: None,
         };
-        fixture.writer.index.upsert(&anna, 50).unwrap();
-        fixture.writer.index.commit().unwrap();
+        fixture.applier.index.upsert(&anna, 50).unwrap();
+        fixture.applier.index.commit().unwrap();
         assert_eq!(fixture.found("an"), ["anna.test", "ann.test"]);
 
         fixture.update("ann", aged);

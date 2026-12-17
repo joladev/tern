@@ -6,46 +6,40 @@ use futures_util::future::join_all;
 use store::{Lane, Queued, Store};
 use tokio::sync::mpsc;
 use tokio::time::sleep;
-use types::{Fetched, Job};
+use types::{Batch, Change, ChangeKind, Facts, Fetched, Job};
 
 use crate::sources::Source;
-use crate::writer::Round;
 
-const ROUND_SIZE: usize = 200;
+const BATCH_SIZE: usize = 200;
 const IDLE_PAUSE: Duration = Duration::from_millis(100);
 
 pub struct Refresh {
     pub store: Arc<Store>,
     pub sources: Vec<Box<dyn Source>>,
-    pub writer: mpsc::Sender<Round>,
+    pub batches: mpsc::Sender<Batch>,
 }
 
 impl Refresh {
     pub async fn run(self) -> anyhow::Result<()> {
         loop {
-            let jobs = self.store.next_jobs(ROUND_SIZE)?;
+            let queued = self.store.next_jobs(BATCH_SIZE)?;
             self.record_depth();
-            if jobs.is_empty() {
+            if queued.is_empty() {
                 sleep(IDLE_PAUSE).await;
                 continue;
             }
 
-            let round = self.round(jobs).await;
-            let sent = self.writer.send(round).await;
-            sent.context("the writer stopped")?;
-        }
-    }
+            let jobs: Vec<&Job> = queued.iter().map(|queued| &queued.job).collect();
+            let asked = self
+                .sources
+                .iter()
+                .map(|source| request(source.as_ref(), &jobs));
+            let fetched = join_all(asked).await;
 
-    async fn round(&self, queued: Vec<Queued>) -> Round {
-        let jobs: Vec<&Job> = queued.iter().map(|queued| &queued.job).collect();
-        let asked = self
-            .sources
-            .iter()
-            .map(|source| ask(source.as_ref(), &jobs));
-        let fetched = join_all(asked).await;
-        Round {
-            jobs: queued,
-            fetched,
+            let batch = batch_from_queued(queued, fetched);
+
+            let sent = self.batches.send(batch).await;
+            sent.context("the applier stopped")?;
         }
     }
 
@@ -57,7 +51,7 @@ impl Refresh {
     }
 }
 
-async fn ask(source: &dyn Source, jobs: &[&Job]) -> Fetched {
+async fn request(source: &dyn Source, jobs: &[&Job]) -> Fetched {
     let start = Instant::now();
     let fetched = source.fetch(jobs).await;
     metrics::histogram!("tern_source_fetch_seconds", "source" => source.name())
@@ -65,6 +59,33 @@ async fn ask(source: &dyn Source, jobs: &[&Job]) -> Fetched {
     metrics::counter!("tern_source_failures_total", "source" => source.name())
         .increment(fetched.failed.len() as u64);
     fetched
+}
+
+pub(crate) fn batch_from_queued(queued: Vec<Queued>, fetched: Vec<Fetched>) -> Batch {
+    let changes: Vec<Change> = queued
+        .into_iter()
+        .map(|mut queued| {
+            let did = queued.job.did.clone();
+            let kind = std::mem::take(&mut queued.job.kind);
+            let fetched = fetched
+                .iter()
+                .filter_map(|fetched| fetched.facts.get(&did).cloned());
+            let facts = fetched.fold(kind.into(), Facts::or);
+            Change {
+                key: queued.key,
+                kind: ChangeKind::Facts {
+                    facts: Box::new(facts),
+                    fetched_at: now(),
+                },
+                did,
+            }
+        })
+        .collect();
+    Batch { changes }
+}
+
+fn now() -> i64 {
+    jiff::Timestamp::now().as_second()
 }
 
 #[cfg(test)]
@@ -106,11 +127,11 @@ mod tests {
     async fn check_every_source() {
         let dir = tempfile::tempdir().unwrap();
         let store = Arc::new(Store::open(dir.path()).unwrap());
-        let (writer, _inbox) = mpsc::channel(1);
+        let (batches, mut outbox) = mpsc::channel(1);
         let refresh = Refresh {
             store: Arc::clone(&store),
             sources: vec![Box::new(Naming("first")), Box::new(Naming("second"))],
-            writer,
+            batches,
         };
         let job = |name| Job {
             did: did(name),
@@ -119,9 +140,10 @@ mod tests {
         let jobs = vec![job("a"), job("a"), job("b")];
         store.enqueue(Lane::Live, &jobs, None).unwrap();
 
-        let round = refresh.round(store.next_jobs(10).unwrap()).await;
+        tokio::spawn(refresh.run());
 
-        assert_eq!(round.jobs.len(), 3);
-        assert_eq!(round.fetched.len(), 2);
+        let result = outbox.recv().await.expect("there is a result");
+
+        assert_eq!(result.changes.len(), 3);
     }
 }

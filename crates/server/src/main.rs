@@ -1,3 +1,4 @@
+mod applier;
 mod feed;
 mod http;
 mod refresh;
@@ -5,7 +6,6 @@ mod score;
 mod sources;
 mod telemetry;
 mod triggers;
-mod writer;
 
 use std::future::Future;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -23,6 +23,7 @@ use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
 use types::Did;
 
+use applier::Applier;
 use feed::Feed;
 use refresh::Refresh;
 use sources::Source;
@@ -33,18 +34,13 @@ use triggers::backfill::Backfill;
 use triggers::jetstream::Jetstream;
 use triggers::labeler::Labeler;
 use triggers::stale::Stale;
-use writer::Writer;
 
 use crate::http::HttpState;
 
 #[global_allocator]
 static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
-const WRITER_QUEUE_SIZE: usize = 1024;
-// This controls how many feed batches that can be waiting for the writer.
-// This ensures that if the writer is overwhelmed, the feed stops pushing
-// items to it.
-const FEED_QUEUE_SIZE: usize = 1;
+const APPLY_QUEUE_SIZE: usize = 1024;
 const JETSTREAM_QUEUE_SIZE: usize = 10_000;
 const LABELER_QUEUE_SIZE: usize = 1_000;
 const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -223,8 +219,8 @@ async fn serve(data_dir: &Path, args: ServeArgs) -> anyhow::Result<()> {
         store: Arc::clone(&store),
         enabled: args.backfill,
     };
-    let (writer_queue, inbox) = mpsc::channel(WRITER_QUEUE_SIZE);
-    let writer = Writer::new(Arc::clone(&store), index);
+    let (apply_queue, inbox) = mpsc::channel(APPLY_QUEUE_SIZE);
+    let applier = Applier::new(Arc::clone(&store), index);
     let jetstream = Jetstream {
         subscription: jetstream::subscribe(args.jetstream_url, cursor, JETSTREAM_QUEUE_SIZE),
         store: Arc::clone(&store),
@@ -236,12 +232,11 @@ async fn serve(data_dir: &Path, args: ServeArgs) -> anyhow::Result<()> {
     let refresh = Refresh {
         store: Arc::clone(&store),
         sources,
-        writer: writer_queue,
+        batches: apply_queue.clone(),
     };
-    let (feed_queue, feed_inbox) = mpsc::channel(FEED_QUEUE_SIZE);
     let feed = Feed {
         store: Arc::clone(&store),
-        writer: feed_queue,
+        batches: apply_queue.clone(),
     };
 
     let listener = tokio::net::TcpListener::bind(args.bind)
@@ -265,7 +260,7 @@ async fn serve(data_dir: &Path, args: ServeArgs) -> anyhow::Result<()> {
 
     let mut tasks = JoinSet::new();
     spawn_finite(&mut tasks, &cancel, backfill.run());
-    spawn_until_drained(&mut tasks, &cancel, writer.run(inbox, feed_inbox));
+    spawn_until_drained(&mut tasks, &cancel, applier.run(inbox));
     spawn_until_cancelled(&mut tasks, &cancel, jetstream.run());
     spawn_until_cancelled(&mut tasks, &cancel, stale.run());
     spawn_until_cancelled(&mut tasks, &cancel, refresh.run());
@@ -299,7 +294,7 @@ async fn serve(data_dir: &Path, args: ServeArgs) -> anyhow::Result<()> {
 fn rebuild(data_dir: &Path) -> anyhow::Result<()> {
     let store = open_store(data_dir)?;
     let (_reader, index) = open_index(data_dir)?;
-    Writer::new(store, index).rebuild()
+    Applier::new(store, index).rebuild()
 }
 
 fn snapshot() -> anyhow::Result<()> {

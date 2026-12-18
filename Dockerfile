@@ -5,11 +5,11 @@ COPY . .
 RUN cargo build --release --locked -p server -p mock
 RUN mkdir /data
 
-FROM gcr.io/distroless/cc-debian13@sha256:58e12be899275afaa05f1b03051ab19037ed7f252528e57a3a9ad7e220a62578 AS mock
+FROM gcr.io/distroless/cc-debian13@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a AS mock
 COPY --from=build /src/target/release/mock /usr/local/bin/mock
 COPY fixtures /fixtures
 
-FROM gcr.io/distroless/cc-debian13@sha256:58e12be899275afaa05f1b03051ab19037ed7f252528e57a3a9ad7e220a62578
+FROM gcr.io/distroless/cc-debian13@sha256:d3060f1f46d2e4b2e11b5dfc1244df4402ec9f3e3cc2ecca5eae6bd1ee76890a
 COPY --from=build /src/target/release/server /usr/local/bin/tern
 COPY --from=build --chown=65532:65532 /data /data
 USER nonroot

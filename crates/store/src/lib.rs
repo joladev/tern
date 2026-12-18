@@ -9,11 +9,11 @@ use std::iter::Peekable;
 use std::ops::Bound;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
 use fjall::{Database, Keyspace, KeyspaceCreateOptions, KvPair, PersistMode, Slice};
 use serde::{Deserialize, Serialize};
+use tokio::sync::watch::Sender;
 use types::{Account, Change, Did, Enrichment, Label, LabelRecord};
 
 use queue::QueueState;
@@ -79,7 +79,7 @@ pub struct Store {
     queue: Keyspace,
     queue_state: QueueState,
     replication_log: Keyspace,
-    replication_log_position: AtomicU64,
+    replication_log_position: Sender<u64>,
 }
 
 impl Store {
@@ -96,8 +96,7 @@ impl Store {
                 fjall::compaction::Fifo::new(LOG_LIMIT_BYTES, LOG_AGE_SECONDS),
             ))
         })?;
-        let replication_log_position =
-            AtomicU64::new(replication_log_position(&meta)?.unwrap_or(0));
+        let replication_log_position = Sender::new(replication_log_position(&meta)?.unwrap_or(0));
         let store = Store {
             database,
             accounts,

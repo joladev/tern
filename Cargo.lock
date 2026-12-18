@@ -2691,6 +2691,7 @@ dependencies = [
  "serde",
  "tempfile",
  "thiserror",
+ "tokio",
  "types",
 ]
 

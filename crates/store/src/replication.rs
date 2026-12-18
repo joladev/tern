@@ -1,4 +1,5 @@
 use std::ops::Bound;
+use tokio::sync::watch::Receiver;
 
 use crate::{Error, Store};
 
@@ -26,6 +27,10 @@ impl Store {
                 Ok(cursor + 1 < position)
             }
         }
+    }
+
+    pub fn replication_log_subscriber(&self) -> Receiver<u64> {
+        self.replication_log_position.subscribe()
     }
 }
 

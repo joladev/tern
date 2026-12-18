@@ -1,5 +1,3 @@
-use std::sync::atomic::Ordering;
-
 use crate::{REPLICATION_LOG_POSITION, codec, replication};
 use types::{
     Account, Change, ChangeKind, Did, Facts, LabelRecord, ProfileChange, Status, VerificationChange,
@@ -11,7 +9,7 @@ impl Store {
     pub fn write(&self, change: Change) -> Result<(), Error> {
         let mut batch = self.database.batch();
 
-        self.write_log(&mut batch, &change)?;
+        let next_sequence = self.write_log(&mut batch, &change)?;
 
         match change.kind {
             ChangeKind::Facts { facts, fetched_at } => {
@@ -19,7 +17,9 @@ impl Store {
             }
             ChangeKind::Labels(labels) => self.write_labels(&mut batch, &change.did, &labels),
         }?;
-        batch.commit().map_err(|e| e.into())
+        batch.commit()?;
+        self.replication_log_position.send_replace(next_sequence);
+        Ok(())
     }
 
     fn write_facts(
@@ -112,17 +112,14 @@ impl Store {
         Ok(())
     }
 
-    fn write_log(&self, batch: &mut fjall::OwnedWriteBatch, change: &Change) -> Result<(), Error> {
+    fn write_log(&self, batch: &mut fjall::OwnedWriteBatch, change: &Change) -> Result<u64, Error> {
         let encoded = codec::encode(change)?;
-        let next_sequence = self
-            .replication_log_position
-            .fetch_add(1, Ordering::Relaxed)
-            + 1;
+        let next_sequence = *self.replication_log_position.borrow() + 1;
         let key = replication::key(next_sequence);
         let value = codec::encode(&next_sequence)?;
         batch.insert(&self.meta, REPLICATION_LOG_POSITION, value);
         batch.insert(&self.replication_log, key, encoded);
-        Ok(())
+        Ok(next_sequence)
     }
 
     fn blank_account(&self, batch: &mut fjall::OwnedWriteBatch, did: &Did) -> Result<(), Error> {
@@ -239,6 +236,21 @@ mod tests {
             .expect("can read from store")
             .expect("log exists");
         assert_eq!(log, change);
+    }
+
+    #[test]
+    fn replication_log_writes_are_propagated() {
+        let (_dir, store) = open();
+        let handle: Option<Handle> = "alice.test".parse().ok();
+        let facts = mini_doc(handle.clone());
+        let did = did("alice");
+        let fetched_at = 10;
+        let change = change_for(did.clone(), facts, fetched_at);
+
+        let subscriber = store.replication_log_subscriber();
+        store.write(change.clone()).expect("minidoc can be written");
+
+        assert_eq!(*subscriber.borrow(), 1u64);
     }
 
     #[test]

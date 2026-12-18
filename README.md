@@ -14,6 +14,12 @@ This is not the first atproto typeahead, and I used [waow.tech](https://typeahea
 
 [Read the blog post for more background and information.](https://jola.dev/posts/tern-atproto-typeahead)
 
+## Accuracy and moderation
+
+You can find nightly accuracy measurements at [https://nightjar.cove.town](https://nightjar.cove.town), using randomly selected accounts and a set of different scenarios across typeahead actor search, identity resolution, and Slingshot-style mini docs. The measurements run against different services but should not be seen as a scoreboard, each service makes its own tradeoffs. Use one that works for you.
+
+[typeahead.cove.town](https://typeahead.cove.town) strives to be a neutral service and will return any accounts considered active by the PDS they live on, with the exception of accounts that contain slurs as defined by [Bluesky's list](https://github.com/bluesky-social/atproto/blob/main/packages/pds/src/handle/explicit-slurs.ts). Typeahead search results include labels for each account, and clients should consider applying their own moderation rules.
+
 ## How it works
 
 tern uses an embedded search engine called [tantivy](https://github.com/quickwit-oss/tantivy) to build an index of atproto accounts, with a basic scoring algorithm for ranking. It uses [fjall](https://github.com/fjall-rs/fjall) for the account storage, which allows for more efficient disk storage out of the box than something like sqlite.
@@ -144,7 +150,8 @@ Relevant commands:
 - [x] Surface labels
 - [x] Filter bad words
 - [ ] Offer a getProfile endpoint
-- [ ] Subscribe to labelers
+- [x] Subscribe to labelers
+- [ ] Replication
 - [ ] Record reason why an account is inactive
 - [ ] Retries with full jitter exponential backoff
 - [ ] Paginating hubble as an alternative to looking for stale accounts

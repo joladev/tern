@@ -104,22 +104,6 @@ impl Store {
         Ok(row.map(|row| row.enrichment).unwrap_or_default())
     }
 
-    pub fn put_account(&self, did: &Did, account: &Account) -> Result<(), Error> {
-        let value = codec::encode(account)?;
-        Ok(self.accounts.insert(did.as_str(), value)?)
-    }
-
-    pub fn blank_account(&self, did: &Did) -> Result<(), Error> {
-        let blank = Account {
-            active: false,
-            ..Account::default()
-        };
-        let mut batch = self.database.batch();
-        batch.insert(&self.accounts, did.as_str(), codec::encode(&blank)?);
-        batch.remove(&self.enrichment, did.as_str());
-        Ok(batch.commit()?)
-    }
-
     pub fn labels(&self, did: &Did) -> Result<Vec<Label>, Error> {
         Ok(live(self.label_records(did)?))
     }
@@ -129,20 +113,6 @@ impl Store {
             return Ok(Vec::new());
         };
         codec::decode(&bytes)
-    }
-
-    pub fn put_enrichment(
-        &self,
-        did: &Did,
-        enrichment: &Enrichment,
-        fetched_at: i64,
-    ) -> Result<(), Error> {
-        let row = EnrichmentRow {
-            enrichment: enrichment.clone(),
-            fetched_at,
-        };
-        let value = codec::encode(&row)?;
-        Ok(self.enrichment.insert(did.as_str(), value)?)
     }
 
     pub fn accounts_after(
@@ -264,59 +234,16 @@ fn did_from_bytes(bytes: &[u8]) -> Result<Did, Error> {
 mod tests {
     use super::*;
 
+    use types::{Change, ChangeKind, Facts, JobKey, Status};
+
     fn did(name: &str) -> Did {
         Did::try_from(format!("did:plc:{name}")).unwrap()
-    }
-
-    fn account(handle: &str) -> Account {
-        let handle = handle.parse().unwrap();
-        Account {
-            handle: Some(handle),
-            ..Account::default()
-        }
     }
 
     fn open() -> (tempfile::TempDir, Store) {
         let dir = tempfile::tempdir().unwrap();
         let store = Store::open(dir.path()).unwrap();
         (dir, store)
-    }
-
-    #[test]
-    fn stores_and_overwrites_accounts() {
-        let (_dir, store) = open();
-        let alice = did("alice");
-
-        store.put_account(&alice, &account("alice.test")).unwrap();
-        store.put_account(&alice, &account("alice2.test")).unwrap();
-
-        let stored = store.account(&alice).unwrap().unwrap();
-        assert_eq!(stored, account("alice2.test"));
-    }
-
-    #[test]
-    fn blanking_an_account_keeps_an_inactive_row_and_labels_from_labelers() {
-        let (_dir, store) = open();
-        let alice = did("alice");
-        let enrichment = Enrichment {
-            followers: 5,
-            created_at: None,
-        };
-        store.put_account(&alice, &account("alice.test")).unwrap();
-        store.put_enrichment(&alice, &enrichment, 10).unwrap();
-        store
-            .write_labels(&alice, &[issued(label("spam"))])
-            .unwrap();
-
-        store.blank_account(&alice).unwrap();
-
-        let blank = Account {
-            active: false,
-            ..Account::default()
-        };
-        assert_eq!(store.account(&alice).unwrap(), Some(blank));
-        assert_eq!(store.enrichment(&alice).unwrap(), Enrichment::default());
-        assert_eq!(store.labels(&alice).unwrap(), [label("spam")]);
     }
 
     fn label(val: &str) -> Label {
@@ -337,16 +264,38 @@ mod tests {
         }
     }
 
+    fn labels_change(did: Did, label_records: Vec<LabelRecord>) -> Change {
+        Change {
+            did,
+            key: JobKey([0; 9]),
+            kind: ChangeKind::Labels(label_records),
+        }
+    }
+
+    fn facts_change(did: Did, facts: Facts, fetched_at: i64) -> Change {
+        Change {
+            did,
+            key: JobKey([0; 9]),
+            kind: ChangeKind::Facts {
+                facts: Box::new(facts),
+                fetched_at,
+            },
+        }
+    }
+
+    fn add_account(store: &Store, name: &str, fetched_at: i64) {
+        let change = facts_change(did(name), Facts::default(), fetched_at);
+        store.write(change).unwrap();
+    }
+
     #[test]
     fn listed_accounts_include_labels() {
         let (_dir, store) = open();
         for name in ["a", "b", "c"] {
-            store.put_account(&did(name), &account("x.test")).unwrap();
+            add_account(&store, name, 10);
         }
-        store
-            .write_labels(&did("b"), &[issued(label("spam"))])
-            .unwrap();
-
+        let labelled = labels_change(did("b"), vec![issued(label("spam"))]);
+        store.write(labelled).unwrap();
         let rows = store.accounts_after(Some(&did("a")), 10).unwrap();
 
         let found: Vec<_> = rows.into_iter().map(|row| (row.did, row.labels)).collect();
@@ -361,9 +310,13 @@ mod tests {
             created_at: None,
         };
         for name in ["c", "a", "b"] {
-            store.put_account(&did(name), &account("x.test")).unwrap();
+            add_account(&store, name, 10);
         }
-        store.put_enrichment(&did("a"), &enrichment, 10).unwrap();
+        let followed = Facts {
+            enrichment: Some(enrichment.clone()),
+            ..Facts::default()
+        };
+        store.write(facts_change(did("a"), followed, 10)).unwrap();
 
         let dids =
             |rows: Vec<StoredAccount>| rows.into_iter().map(|row| row.did).collect::<Vec<_>>();
@@ -375,40 +328,32 @@ mod tests {
     }
 
     #[test]
-    fn rows_without_an_account_are_skipped() {
+    fn labels_without_an_account_are_skipped() {
         let (_dir, store) = open();
         for name in ["a", "c"] {
-            store.put_account(&did(name), &account("x.test")).unwrap();
+            add_account(&store, name, 10);
         }
-        let enrichment = |followers| Enrichment {
-            followers,
-            created_at: None,
-        };
-        store.put_enrichment(&did("a"), &enrichment(1), 10).unwrap();
-        store.put_enrichment(&did("b"), &enrichment(2), 10).unwrap();
-        store.put_enrichment(&did("c"), &enrichment(3), 10).unwrap();
+        for (name, val) in [("a", "one"), ("b", "two"), ("c", "three")] {
+            let change = labels_change(did(name), vec![issued(label(val))]);
+            store.write(change).unwrap();
+        }
 
         let rows = store.accounts_after(None, 10).unwrap();
 
-        let found: Vec<_> = rows
-            .into_iter()
-            .map(|row| (row.did, row.enrichment.followers))
-            .collect();
-        assert_eq!(found, [(did("a"), 1), (did("c"), 3)]);
+        let found: Vec<_> = rows.into_iter().map(|row| (row.did, row.labels)).collect();
+        let expected = [
+            (did("a"), vec![label("one")]),
+            (did("c"), vec![label("three")]),
+        ];
+        assert_eq!(found, expected);
     }
 
     #[test]
-    fn a_scan_finds_accounts_fetched_before_the_cutoff_or_never() {
+    fn a_scan_finds_accounts_fetched_before_the_cutoff() {
         let (_dir, store) = open();
-        for name in ["a", "b", "c", "d"] {
-            store.put_account(&did(name), &account("x.test")).unwrap();
+        for (name, fetched_at) in [("a", 10), ("b", 50), ("c", 10), ("d", 10)] {
+            add_account(&store, name, fetched_at);
         }
-        store
-            .put_enrichment(&did("a"), &Enrichment::default(), 10)
-            .unwrap();
-        store
-            .put_enrichment(&did("b"), &Enrichment::default(), 50)
-            .unwrap();
 
         let first = store.scan_stale(None, 20, 3).unwrap();
         assert_eq!(first.stale, [did("a"), did("c")]);
@@ -423,11 +368,11 @@ mod tests {
     #[test]
     fn a_scan_skips_inactive_accounts() {
         let (_dir, store) = open();
-        let inactive = Account {
-            active: false,
-            ..account("x.test")
+        let inactive = Facts {
+            status: Some(Status::Inactive),
+            ..Facts::default()
         };
-        store.put_account(&did("a"), &inactive).unwrap();
+        store.write(facts_change(did("a"), inactive, 10)).unwrap();
 
         let scan = store.scan_stale(None, 20, 3).unwrap();
 

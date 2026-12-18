@@ -209,9 +209,9 @@ fn now() -> i64 {
 mod tests {
     use store::Lane;
     use types::{
-        AppviewVerification, Datetime, Facts, Fetched, Handle, Job, JobKind, LabelJob, LabelRecord,
-        MiniDoc, Profile, ProfileChange, SelfLabels, SigningKey, Status, VerificationChange,
-        VerificationState,
+        AppviewVerification, ChangeKind, Datetime, Facts, Fetched, Handle, Job, JobKind, LabelJob,
+        LabelRecord, MiniDoc, Profile, ProfileChange, SelfLabels, SigningKey, Status,
+        VerificationChange, VerificationState,
     };
 
     use crate::{feed::batch_from_label_job, refresh::batch_from_queued};
@@ -555,10 +555,15 @@ mod tests {
             ..Facts::default()
         };
         fixture.update("ann", mini_doc("ann"));
-        fixture
-            .store
-            .put_enrichment(&did("ann"), &enrichment, created)
-            .unwrap();
+        let stale = Change {
+            key: JobKey([0; 9]),
+            did: did("ann"),
+            kind: ChangeKind::Facts {
+                facts: Box::new(aged.clone()),
+                fetched_at: created,
+            },
+        };
+        fixture.store.write(stale).unwrap();
         let anna = Actor {
             did: did("anna"),
             handle: "anna.test".parse().unwrap(),

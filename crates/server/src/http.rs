@@ -415,6 +415,7 @@ mod tests {
     use super::*;
 
     use axum::http::Uri;
+    use types::{Change, ChangeKind, Facts, JobKey, MiniDoc};
 
     struct Fixture {
         _dir: tempfile::TempDir,
@@ -425,7 +426,7 @@ mod tests {
     impl Fixture {
         fn add(&mut self, name: &str) -> Account {
             let account = account(name);
-            self.state.store.put_account(&did(name), &account).unwrap();
+            write_account(&self.state.store, name, &account);
             let actor = Actor {
                 did: did(name),
                 handle: account.handle.clone().unwrap(),
@@ -463,6 +464,27 @@ mod tests {
             signing_key: Some(SigningKey("key".to_owned())),
             ..Account::default()
         }
+    }
+
+    fn write_account(store: &Store, name: &str, account: &Account) {
+        let doc = MiniDoc {
+            handle: account.handle.clone(),
+            pds: account.pds_url.clone().unwrap(),
+            signing_key: account.signing_key.clone().unwrap(),
+        };
+        let facts = Facts {
+            mini_doc: Some(doc),
+            ..Facts::default()
+        };
+        let change = Change {
+            key: JobKey([0; 9]),
+            did: did(name),
+            kind: ChangeKind::Facts {
+                facts: Box::new(facts),
+                fetched_at: 0,
+            },
+        };
+        store.write(change).unwrap();
     }
 
     fn label(exp: Option<&str>) -> Label {
@@ -538,7 +560,7 @@ mod tests {
         let name = "alice";
         let mut account = account(name);
         account.handle = None;
-        state.store.put_account(&did(name), &account).unwrap();
+        write_account(&state.store, name, &account);
 
         let params = ResolveMiniDocParams {
             identifier: Identity::Did(did("alice")),

@@ -1,23 +1,31 @@
 use crate::codec;
 use types::{
-    Change, ChangeKind, Did, Facts, LabelRecord, ProfileChange, Status, VerificationChange,
+    Account, Change, ChangeKind, Did, Facts, LabelRecord, ProfileChange, Status, VerificationChange,
 };
 
-use crate::{Error, Store};
+use crate::{EnrichmentRow, Error, Store};
 
 impl Store {
     pub fn write(&self, change: Change) -> Result<(), Error> {
+        let mut batch = self.database.batch();
         match change.kind {
             ChangeKind::Facts { facts, fetched_at } => {
-                self.write_facts(&change.did, *facts, fetched_at)
+                self.write_facts(&mut batch, &change.did, *facts, fetched_at)
             }
-            ChangeKind::Labels(labels) => self.write_labels(&change.did, &labels),
-        }
+            ChangeKind::Labels(labels) => self.write_labels(&mut batch, &change.did, &labels),
+        }?;
+        batch.commit().map_err(|e| e.into())
     }
 
-    fn write_facts(&self, did: &Did, facts: Facts, fetched_at: i64) -> Result<(), Error> {
+    fn write_facts(
+        &self,
+        batch: &mut fjall::OwnedWriteBatch,
+        did: &Did,
+        facts: Facts,
+        fetched_at: i64,
+    ) -> Result<(), Error> {
         if facts.status == Some(Status::Deleted) {
-            return self.blank_account(did);
+            return self.blank_account(batch, did);
         }
         let stored = self.account(did)?;
         let mut account = stored.clone().unwrap_or_default();
@@ -57,15 +65,27 @@ impl Store {
                 Some(enrichment) => enrichment,
                 None => self.enrichment(did)?,
             };
-            self.put_enrichment(did, &enrichment, fetched_at)?;
+
+            let row = EnrichmentRow {
+                enrichment: enrichment.clone(),
+                fetched_at,
+            };
+            let value = codec::encode(&row)?;
+            batch.insert(&self.enrichment, did.as_str(), value);
         }
         if stored.as_ref() != Some(&account) {
-            self.put_account(did, &account)?;
+            let value = codec::encode(&account)?;
+            batch.insert(&self.accounts, did.as_str(), value);
         }
         Ok(())
     }
 
-    pub(crate) fn write_labels(&self, did: &Did, records: &[LabelRecord]) -> Result<(), Error> {
+    fn write_labels(
+        &self,
+        batch: &mut fjall::OwnedWriteBatch,
+        did: &Did,
+        records: &[LabelRecord],
+    ) -> Result<(), Error> {
         let stored = self.label_records(did)?;
         let mut kept = stored.clone();
         for record in records {
@@ -82,15 +102,27 @@ impl Store {
         }
         if kept != stored {
             let value = codec::encode(&kept)?;
-            self.labels.insert(did.as_str(), value)?;
+            batch.insert(&self.labels, did.as_str(), value);
         }
+        Ok(())
+    }
+
+    fn blank_account(&self, batch: &mut fjall::OwnedWriteBatch, did: &Did) -> Result<(), Error> {
+        let blank = Account {
+            active: false,
+            ..Account::default()
+        };
+        batch.insert(&self.accounts, did.as_str(), codec::encode(&blank)?);
+        batch.remove(&self.enrichment, did.as_str());
         Ok(())
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use types::{Account, Change, Did, Handle, JobKey, Label, LabelRecord, MiniDoc, SigningKey};
+    use types::{
+        Account, Change, Did, Enrichment, Handle, JobKey, Label, LabelRecord, MiniDoc, SigningKey,
+    };
 
     use super::*;
 
@@ -152,6 +184,14 @@ mod tests {
         LabelRecord {
             label: Label { cts, ..label },
             withdrawn: true,
+        }
+    }
+
+    fn labels_change(did: Did, label_records: Vec<LabelRecord>) -> Change {
+        Change {
+            did,
+            key: JobKey([0; 9]),
+            kind: ChangeKind::Labels(label_records),
         }
     }
 
@@ -234,12 +274,15 @@ mod tests {
         let spam = issued(label("spam"));
 
         store
-            .write_labels(&alice, std::slice::from_ref(&spam))
+            .write(labels_change(alice.clone(), vec![spam.clone()]))
             .unwrap();
         assert_eq!(store.labels(&alice).unwrap(), [label("spam")]);
 
         store
-            .write_labels(&alice, &[withdrawn(label("spam")), spam])
+            .write(labels_change(
+                alice.clone(),
+                vec![withdrawn(label("spam")), spam],
+            ))
             .unwrap();
         assert!(store.labels(&alice).unwrap().is_empty());
     }
@@ -254,9 +297,44 @@ mod tests {
         };
 
         store
-            .write_labels(&alice, &[issued(version("a")), withdrawn(version("b"))])
+            .write(labels_change(
+                alice.clone(),
+                vec![issued(version("a")), withdrawn(version("b"))],
+            ))
             .unwrap();
 
         assert_eq!(store.labels(&alice).unwrap(), [version("a")]);
+    }
+
+    #[test]
+    fn blanking_an_account_keeps_an_inactive_row_and_labels_from_labelers() {
+        let (_dir, store) = open();
+        let alice = did("alice");
+        let followed = Facts {
+            enrichment: Some(Enrichment {
+                followers: 5,
+                created_at: None,
+            }),
+            ..mini_doc("alice.test".parse().ok())
+        };
+        store
+            .write(change_for(alice.clone(), followed, 10))
+            .unwrap();
+        store
+            .write(labels_change(alice.clone(), vec![issued(label("spam"))]))
+            .unwrap();
+        let deleted = Facts {
+            status: Some(Status::Deleted),
+            ..Facts::default()
+        };
+
+        store.write(change_for(alice.clone(), deleted, 10)).unwrap();
+        let blank = Account {
+            active: false,
+            ..Account::default()
+        };
+        assert_eq!(store.account(&alice).unwrap(), Some(blank));
+        assert_eq!(store.enrichment(&alice).unwrap(), Enrichment::default());
+        assert_eq!(store.labels(&alice).unwrap(), [label("spam")]);
     }
 }

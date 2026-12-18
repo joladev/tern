@@ -214,9 +214,8 @@ mod tests {
     fn an_upgrade_that_was_cut_short_continues_after_the_last_upgraded_row() {
         let dir = tempfile::tempdir().unwrap();
         let store = format_6(&dir);
-        store
-            .put_account(&did("alice"), &account("alice.test"))
-            .unwrap();
+        let upgraded = codec::encode(&account("alice.test")).unwrap();
+        store.accounts.insert("did:plc:alice", upgraded).unwrap();
         store
             .meta
             .insert("upgrade:accounts", "did:plc:alice")

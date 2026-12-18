@@ -10,7 +10,7 @@ const JETSTREAM_POSITION: &str = "position:jetstream";
 pub(crate) const BACKFILL_POSITION: &str = "position:backfill";
 pub(crate) const STALE_POSITION: &str = "position:stale";
 const LABELER_POSITION: &str = "position:labeler:";
-const KEY_LEN: usize = 9;
+pub(crate) const KEY_LEN: usize = 9;
 const FEED_LANE: usize = 2;
 const LANES: usize = 3;
 

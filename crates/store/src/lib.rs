@@ -1,6 +1,7 @@
 mod codec;
 mod migration;
 mod queue;
+mod replication;
 pub mod snapshots;
 mod writer;
 
@@ -35,6 +36,8 @@ pub enum Error {
     BadDid(#[source] types::ParseError),
     #[error("found a malformed key in the queue")]
     BadQueueKey,
+    #[error("found a malformed key in the log")]
+    BadLogKey,
     #[error("the store has format {0}, which this build does not support")]
     UnsupportedFormat(u32),
     #[error("found a stored `{kind}` with version {version}, which this build does not support")]

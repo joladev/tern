@@ -1,9 +1,6 @@
 use std::sync::atomic::Ordering;
 
-use crate::{
-    REPLICATION_LOG_POSITION,
-    codec::{self, encode},
-};
+use crate::{REPLICATION_LOG_POSITION, codec, replication};
 use types::{
     Account, Change, ChangeKind, Did, Facts, LabelRecord, ProfileChange, Status, VerificationChange,
 };
@@ -116,12 +113,12 @@ impl Store {
     }
 
     fn write_log(&self, batch: &mut fjall::OwnedWriteBatch, change: &Change) -> Result<(), Error> {
-        let encoded = encode(change)?;
+        let encoded = codec::encode(change)?;
         let next_sequence = self
             .replication_log_position
             .fetch_add(1, Ordering::Relaxed)
             + 1;
-        let key = next_sequence.to_be_bytes();
+        let key = replication::key(next_sequence);
         let value = codec::encode(&next_sequence)?;
         batch.insert(&self.meta, REPLICATION_LOG_POSITION, value);
         batch.insert(&self.replication_log, key, encoded);
@@ -238,7 +235,7 @@ mod tests {
             .expect("row exists");
         assert_eq!(enrichment_row.fetched_at, fetched_at);
         let log = store
-            .replication_log(1u64.to_be_bytes())
+            .replication_log(replication::key(1u64))
             .expect("can read from store")
             .expect("log exists");
         assert_eq!(log, change);

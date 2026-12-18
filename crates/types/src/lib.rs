@@ -497,16 +497,16 @@ pub struct Fetched {
     pub failed: Vec<Did>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 pub struct JobKey(pub [u8; 9]);
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
 pub enum ChangeKind {
     Facts { facts: Box<Facts>, fetched_at: i64 },
     Labels(Vec<LabelRecord>),
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Deserialize, PartialEq, Serialize)]
 pub struct Change {
     pub key: JobKey,
     pub kind: ChangeKind,

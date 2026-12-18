@@ -2,8 +2,9 @@ use std::fs;
 use std::path::PathBuf;
 
 use types::{
-    Account, AppviewVerification, Datetime, Did, Enrichment, Handle, Job, JobKind, Label, LabelJob,
-    LabelRecord, Profile, SelfLabels, SigningKey, Verification, VerificationState,
+    Account, AppviewVerification, Change, ChangeKind, Datetime, Did, Enrichment, Facts, Handle,
+    Job, JobKey, JobKind, Label, LabelJob, LabelRecord, MiniDoc, Profile, ProfileChange,
+    SelfLabels, SigningKey, Status, Verification, VerificationChange, VerificationState,
 };
 
 use crate::codec::{self, Stored};
@@ -36,13 +37,14 @@ macro_rules! snapshotted {
 
 snapshotted! {
     Account => "account", account();
-     Vec<LabelRecord> => "label_records", records();
-     EnrichmentRow => "enrichment", enrichment();
-     Job => "job", job();
-     LabelJob => "label_job", label_job();
-     BackfillProgress => "backfill_progress", backfill_progress();
-     Option<Did> => "stale_position", Some(did("did:plc:alice"));
-     u64 => "cursor", 300;
+    Vec<LabelRecord> => "label_records", records();
+    EnrichmentRow => "enrichment", enrichment();
+    Job => "job", job();
+    LabelJob => "label_job", label_job();
+    BackfillProgress => "backfill_progress", backfill_progress();
+    Option<Did> => "stale_position", Some(did("did:plc:alice"));
+    u64 => "cursor", 300;
+    Change => "change", change();
 }
 
 struct Snapshot {
@@ -185,6 +187,32 @@ fn backfill_progress() -> BackfillProgress {
     BackfillProgress {
         cursor: Some("abc".to_owned()),
         finished: true,
+    }
+}
+
+fn change() -> Change {
+    let account = account();
+    let doc = MiniDoc {
+        handle: account.handle,
+        pds: account.pds_url.expect("the sample account has a PDS URL"),
+        signing_key: account
+            .signing_key
+            .expect("the sample account has a signing key"),
+    };
+    let facts = Facts {
+        mini_doc: Some(doc),
+        profile: account.profile.map(ProfileChange::Found),
+        status: Some(Status::Active),
+        enrichment: Some(enrichment().enrichment),
+        verification: account.verification.map(VerificationChange::Found),
+    };
+    Change {
+        key: JobKey([0, 0, 0, 0, 0, 0, 0, 0, 7]),
+        did: did("did:plc:alice"),
+        kind: ChangeKind::Facts {
+            facts: Box::new(facts),
+            fetched_at: 10,
+        },
     }
 }
 

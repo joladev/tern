@@ -3,7 +3,7 @@ use std::{any::type_name, borrow::Cow};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use types::{Account, Did, Job, JobKind, LabelJob, LabelRecord};
+use types::{Account, Change, Did, Job, JobKind, LabelJob, LabelRecord};
 
 use crate::snapshots::Snapshotted;
 use crate::{BackfillProgress, EnrichmentRow, Error};
@@ -74,6 +74,7 @@ impl Stored for LabelJob {}
 impl Stored for BackfillProgress {}
 impl Stored for Option<Did> {}
 impl Stored for u64 {}
+impl Stored for Change {}
 
 pub(crate) fn encode<T: Stored>(value: &T) -> Result<Vec<u8>, Error> {
     Ok(postcard::to_extend(value, vec![T::VERSION])?)

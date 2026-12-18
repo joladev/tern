@@ -1,4 +1,9 @@
-use crate::codec;
+use std::sync::atomic::Ordering;
+
+use crate::{
+    REPLICATION_LOG_POSITION,
+    codec::{self, encode},
+};
 use types::{
     Account, Change, ChangeKind, Did, Facts, LabelRecord, ProfileChange, Status, VerificationChange,
 };
@@ -8,6 +13,9 @@ use crate::{EnrichmentRow, Error, Store};
 impl Store {
     pub fn write(&self, change: Change) -> Result<(), Error> {
         let mut batch = self.database.batch();
+
+        self.write_log(&mut batch, &change)?;
+
         match change.kind {
             ChangeKind::Facts { facts, fetched_at } => {
                 self.write_facts(&mut batch, &change.did, *facts, fetched_at)
@@ -104,6 +112,19 @@ impl Store {
             let value = codec::encode(&kept)?;
             batch.insert(&self.labels, did.as_str(), value);
         }
+        Ok(())
+    }
+
+    fn write_log(&self, batch: &mut fjall::OwnedWriteBatch, change: &Change) -> Result<(), Error> {
+        let encoded = encode(change)?;
+        let next_sequence = self
+            .replication_log_position
+            .fetch_add(1, Ordering::Relaxed)
+            + 1;
+        let key = next_sequence.to_be_bytes();
+        let value = codec::encode(&next_sequence)?;
+        batch.insert(&self.meta, REPLICATION_LOG_POSITION, value);
+        batch.insert(&self.replication_log, key, encoded);
         Ok(())
     }
 
@@ -204,7 +225,7 @@ mod tests {
         let fetched_at = 10;
         let change = change_for(did.clone(), facts, fetched_at);
 
-        store.write(change).expect("minidoc can be written");
+        store.write(change.clone()).expect("minidoc can be written");
 
         let account = store
             .account(&did)
@@ -216,6 +237,11 @@ mod tests {
             .expect("can read from store")
             .expect("row exists");
         assert_eq!(enrichment_row.fetched_at, fetched_at);
+        let log = store
+            .replication_log(1u64.to_be_bytes())
+            .expect("can read from store")
+            .expect("log exists");
+        assert_eq!(log, change);
     }
 
     #[test]

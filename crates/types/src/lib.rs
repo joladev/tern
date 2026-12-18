@@ -5,7 +5,7 @@ use std::error::Error;
 use std::fmt;
 use std::iter;
 
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 const INVALID_HANDLE: &str = "handle.invalid";
 const AT_SCHEME: &str = "at://";
@@ -160,7 +160,10 @@ pub struct SigningKey(pub String);
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct MiniDoc {
-    #[serde(deserialize_with = "handle_or_none")]
+    #[serde(
+        serialize_with = "handle_or_invalid",
+        deserialize_with = "handle_or_none"
+    )]
     pub handle: Option<Handle>,
     pub pds: PdsUrl,
     pub signing_key: SigningKey,
@@ -168,6 +171,14 @@ pub struct MiniDoc {
 
 fn handle_or_none<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Handle>, D::Error> {
     String::deserialize(deserializer).map(|handle| Handle::try_from(handle).ok())
+}
+
+fn handle_or_invalid<S: Serializer>(
+    handle: &Option<Handle>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let handle = handle.as_ref().map_or(INVALID_HANDLE, Handle::as_str);
+    serializer.serialize_str(handle)
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -500,13 +511,13 @@ pub struct Fetched {
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 pub struct JobKey(pub [u8; 9]);
 
-#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub enum ChangeKind {
     Facts { facts: Box<Facts>, fetched_at: i64 },
     Labels(Vec<LabelRecord>),
 }
 
-#[derive(Debug, Deserialize, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct Change {
     pub key: JobKey,
     pub kind: ChangeKind,

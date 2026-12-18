@@ -7,16 +7,23 @@ mod writer;
 use std::iter::Peekable;
 use std::ops::Bound;
 use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::AtomicU64;
+use std::time::Duration;
 
 use fjall::{Database, Keyspace, KeyspaceCreateOptions, KvPair, PersistMode, Slice};
 use serde::{Deserialize, Serialize};
-use types::{Account, Did, Enrichment, Label, LabelRecord};
+use types::{Account, Change, Did, Enrichment, Label, LabelRecord};
 
 use queue::QueueState;
 pub use queue::{Lane, Position, Queued};
 
 const ENRICHMENT: &str = "counts";
 const LABELS: &str = "labels";
+const GIB: u64 = 1024 * 1024 * 1024;
+const LOG_LIMIT_BYTES: u64 = 24 * GIB;
+const LOG_AGE_SECONDS: Option<u64> = Some(Duration::from_hours(7 * 24).as_secs());
+pub(crate) const REPLICATION_LOG_POSITION: &str = "position:log";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -68,6 +75,8 @@ pub struct Store {
     meta: Keyspace,
     queue: Keyspace,
     queue_state: QueueState,
+    replication_log: Keyspace,
+    replication_log_position: AtomicU64,
 }
 
 impl Store {
@@ -79,6 +88,13 @@ impl Store {
         let meta = database.keyspace("meta", KeyspaceCreateOptions::default)?;
         let queue = database.keyspace("queue", KeyspaceCreateOptions::default)?;
         let queue_state = QueueState::load(&queue)?;
+        let replication_log = database.keyspace("replication_log", || {
+            KeyspaceCreateOptions::default().compaction_strategy(Arc::new(
+                fjall::compaction::Fifo::new(LOG_LIMIT_BYTES, LOG_AGE_SECONDS),
+            ))
+        })?;
+        let replication_log_position =
+            AtomicU64::new(replication_log_position(&meta)?.unwrap_or(0));
         let store = Store {
             database,
             accounts,
@@ -87,6 +103,8 @@ impl Store {
             meta,
             queue,
             queue_state,
+            replication_log,
+            replication_log_position,
         };
         store.migrate()?;
         Ok(store)
@@ -99,6 +117,7 @@ impl Store {
             ("labels", self.labels.disk_space()),
             ("meta", self.meta.disk_space()),
             ("queue", self.queue.disk_space()),
+            ("replication_log", self.replication_log.disk_space()),
         ]
     }
 
@@ -207,6 +226,13 @@ impl Store {
         };
         Ok(Some(codec::decode(&bytes)?))
     }
+
+    pub fn replication_log(&self, position: [u8; 8]) -> Result<Option<Change>, Error> {
+        let Some(bytes) = self.replication_log.get(position)? else {
+            return Ok(None);
+        };
+        Ok(Some(codec::decode(&bytes)?))
+    }
 }
 
 fn value_for(
@@ -238,6 +264,13 @@ fn live(records: Vec<LabelRecord>) -> Vec<Label> {
 fn did_from_bytes(bytes: &[u8]) -> Result<Did, Error> {
     let did = String::from_utf8_lossy(bytes).into_owned();
     Did::try_from(did).map_err(Error::BadDid)
+}
+
+fn replication_log_position(meta: &Keyspace) -> Result<Option<u64>, Error> {
+    let Some(bytes) = meta.get(REPLICATION_LOG_POSITION)? else {
+        return Ok(None);
+    };
+    Ok(Some(codec::decode(&bytes)?))
 }
 
 #[cfg(test)]
@@ -388,5 +421,29 @@ mod tests {
 
         assert!(scan.stale.is_empty());
         assert_eq!(scan.last, Some(did("a")));
+    }
+
+    #[test]
+    fn replication_log_position_persists_across_restarts() {
+        let (dir, store) = open();
+        let inactive = Facts {
+            status: Some(Status::Inactive),
+            ..Facts::default()
+        };
+        store.write(facts_change(did("a"), inactive, 10)).unwrap();
+        let first_write = replication_log_position(&store.meta).unwrap().unwrap();
+        drop(store);
+        let store = Store::open(dir.path()).unwrap();
+        let reopen = replication_log_position(&store.meta).unwrap().unwrap();
+        let inactive = Facts {
+            status: Some(Status::Inactive),
+            ..Facts::default()
+        };
+        store.write(facts_change(did("a"), inactive, 10)).unwrap();
+        let second_write = replication_log_position(&store.meta).unwrap().unwrap();
+
+        assert_eq!(first_write, 1);
+        assert_eq!(reopen, 1);
+        assert_eq!(second_write, 2);
     }
 }

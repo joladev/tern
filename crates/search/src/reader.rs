@@ -92,6 +92,13 @@ impl Reader {
         self.snapshot.load().searcher.num_docs()
     }
 
+    pub fn disk_space(&self) -> Result<u64, Error> {
+        let snapshot = self.snapshot.load();
+        let usage = snapshot.searcher.space_usage();
+        let usage = usage.map_err(tantivy::TantivyError::from)?;
+        Ok(usage.total().get_bytes())
+    }
+
     pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Actor>, Error> {
         let words = terms::query_words(query);
         if words.is_empty() {

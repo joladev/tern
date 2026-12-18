@@ -35,7 +35,7 @@ use triggers::jetstream::Jetstream;
 use triggers::labeler::Labeler;
 use triggers::stale::Stale;
 
-use crate::http::HttpState;
+use crate::http::{HttpState, MetricsState};
 
 #[global_allocator]
 static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
@@ -252,7 +252,12 @@ async fn serve(data_dir: &Path, args: ServeArgs) -> anyhow::Result<()> {
     );
 
     let cancel = CancellationToken::new();
-    let metrics_server = axum::serve(metrics_listener, http::metrics_router(exporter))
+    let metrics_state = MetricsState {
+        exporter,
+        reader: reader.clone(),
+        store: Arc::clone(&store),
+    };
+    let metrics_server = axum::serve(metrics_listener, http::metrics_router(metrics_state))
         .with_graceful_shutdown(cancel.clone().cancelled_owned());
     let shutdown = cancel.clone().cancelled_owned();
     let state = HttpState { reader, store };

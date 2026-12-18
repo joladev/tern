@@ -92,6 +92,16 @@ impl Store {
         Ok(store)
     }
 
+    pub fn disk_space(&self) -> Vec<(&'static str, u64)> {
+        vec![
+            ("accounts", self.accounts.disk_space()),
+            ("enrichment", self.enrichment.disk_space()),
+            ("labels", self.labels.disk_space()),
+            ("meta", self.meta.disk_space()),
+            ("queue", self.queue.disk_space()),
+        ]
+    }
+
     pub fn account(&self, did: &Did) -> Result<Option<Account>, Error> {
         let Some(bytes) = self.accounts.get(did.as_str())? else {
             return Ok(None);

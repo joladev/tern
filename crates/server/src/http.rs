@@ -29,6 +29,13 @@ pub struct HttpState {
     pub store: Arc<Store>,
 }
 
+#[derive(Clone)]
+pub struct MetricsState {
+    pub exporter: Arc<Exporter>,
+    pub reader: Reader,
+    pub store: Arc<Store>,
+}
+
 impl FromRef<HttpState> for search::Reader {
     fn from_ref(state: &HttpState) -> Self {
         state.reader.clone()
@@ -64,10 +71,10 @@ pub fn router(state: HttpState) -> Router {
         .with_state(state)
 }
 
-pub fn metrics_router(exporter: Arc<Exporter>) -> Router {
+pub fn metrics_router(state: MetricsState) -> Router {
     Router::new()
         .route("/metrics", get(render_metrics))
-        .with_state(exporter)
+        .with_state(state)
 }
 
 fn cors() -> CorsLayer {
@@ -370,8 +377,20 @@ async fn health() -> StatusCode {
     StatusCode::OK
 }
 
-async fn render_metrics(State(exporter): State<Arc<Exporter>>) -> String {
-    exporter.render()
+async fn render_metrics(State(state): State<MetricsState>) -> String {
+    for (keyspace, bytes) in state.store.disk_space() {
+        metrics::gauge!("tern_store_bytes", "keyspace" => keyspace).set(bytes as f64);
+    }
+    match state.reader.disk_space() {
+        Ok(bytes) => metrics::gauge!("tern_index_bytes").set(bytes as f64),
+        Err(err) => {
+            tracing::error!(
+                "failed to read the index size: {}",
+                types::error_chain(&err)
+            );
+        }
+    }
+    state.exporter.render()
 }
 
 enum XrpcError {

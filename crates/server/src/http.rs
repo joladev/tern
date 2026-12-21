@@ -2,11 +2,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::extract::rejection::QueryRejection;
-use axum::extract::{FromRef, Query, State};
+use axum::extract::ws::Message;
+use axum::extract::{FromRef, Query, State, WebSocketUpgrade};
 use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
+use futures_util::{Sink, SinkExt};
 use jiff::Timestamp;
 use search::{Actor, Reader};
 use serde::{Deserialize, Serialize, Serializer};
@@ -22,6 +24,7 @@ const AVATAR_BASE_URL: &str = "https://cdn.bsky.app/img/avatar/plain";
 const DEFAULT_LIMIT: usize = 10;
 const PREFLIGHT_MAX_AGE: Duration = Duration::from_secs(86_400);
 const MAX_LIMIT: usize = 100;
+const CHANGE_STREAM_LIMIT: usize = 1000;
 
 #[derive(Clone)]
 pub struct HttpState {
@@ -64,6 +67,10 @@ pub fn router(state: HttpState) -> Router {
         .route(
             "/xrpc/blue.microcosm.identity.resolveMiniDoc",
             get(resolve_mini_doc),
+        )
+        .route(
+            "/xrpc/town.cove.actor.subscribeChanges",
+            get(subscribe_changes),
         )
         .route("/xrpc/town.cove.actor.getStats", get(stats))
         .route("/xrpc/_health", get(health))
@@ -356,6 +363,57 @@ async fn resolve_mini_doc(
     }))
 }
 
+#[derive(Deserialize)]
+struct SubscribeChangesParams {
+    cursor: Option<u64>,
+}
+
+async fn subscribe_changes(
+    State(state): State<HttpState>,
+    params: Result<Query<SubscribeChangesParams>, QueryRejection>,
+    upgrade: WebSocketUpgrade,
+) -> Response {
+    let cursor = params
+        .map(|params| params.cursor.unwrap_or(0u64))
+        .unwrap_or(0);
+    upgrade.on_upgrade(move |socket| stream_frames(state, cursor, socket))
+}
+
+async fn stream_frames(state: HttpState, mut cursor: u64, mut sink: impl Sink<Message> + Unpin) {
+    let mut subscription = state.store.replication_log_subscriber();
+
+    loop {
+        let store = Arc::clone(&state.store);
+        let rows = store.after_cursor(cursor, CHANGE_STREAM_LIMIT);
+
+        let changes = match rows {
+            Ok(changes) => changes,
+            Err(err) => {
+                return tracing::error!(
+                    "reading after cursor failed: {}",
+                    types::error_chain(&err)
+                );
+            }
+        };
+
+        if changes.is_empty() {
+            if subscription.changed().await.is_err() {
+                return;
+            }
+            continue;
+        }
+
+        for change in changes {
+            let mut frame = change.0.to_be_bytes().to_vec();
+            frame.extend_from_slice(&change.1);
+            if sink.send(Message::binary(frame)).await.is_err() {
+                return;
+            }
+            cursor = change.0;
+        }
+    }
+}
+
 #[derive(Serialize)]
 struct StatsResponse {
     index: IndexStats,
@@ -517,6 +575,12 @@ mod tests {
         }
     }
 
+    fn position_from_message(message: Message) -> u64 {
+        let bytes = message.into_data();
+        let position: [u8; 8] = bytes[..8].try_into().expect("message contains position");
+        u64::from_be_bytes(position)
+    }
+
     #[test]
     fn expired_labels_are_not_shown() {
         let actor = Actor {
@@ -619,5 +683,30 @@ mod tests {
         let uri = "/?identifier=nel.pet".parse::<Uri>().unwrap();
         let query = Query::<ResolveMiniDocParams>::try_from_uri(&uri).unwrap();
         assert!(matches!(query.identifier, Identity::Handle(_)));
+    }
+
+    #[tokio::test]
+    async fn stream_frames_sends_rows_after_cursor() {
+        let fixture = fixture();
+        let name = "alice";
+        let account = account(name);
+        write_account(fixture.state.store.as_ref(), name, &account);
+        write_account(fixture.state.store.as_ref(), name, &account);
+
+        let (sender, mut receiver) = tokio::sync::mpsc::channel::<Message>(10);
+        let sink = tokio_util::sync::PollSender::new(sender);
+
+        tokio::spawn(stream_frames(fixture.state.clone(), 1, sink));
+
+        let message = receiver.recv().await.expect("frames are written");
+        let position = position_from_message(message);
+
+        assert_eq!(position, 2);
+
+        write_account(fixture.state.store.as_ref(), name, &account);
+        let message = receiver.recv().await.expect("frames are written");
+        let position = position_from_message(message);
+
+        assert_eq!(position, 3);
     }
 }

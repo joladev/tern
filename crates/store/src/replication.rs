@@ -19,16 +19,6 @@ impl Store {
             .collect()
     }
 
-    pub fn too_old(&self, cursor: u64) -> Result<bool, Error> {
-        match self.replication_log.first_key_value() {
-            None => Ok(false),
-            Some(row) => {
-                let position = parse_key(row.key()?.as_slice())?;
-                Ok(cursor + 1 < position)
-            }
-        }
-    }
-
     pub fn replication_log_subscriber(&self) -> Receiver<u64> {
         self.replication_log_position.subscribe()
     }
@@ -94,20 +84,5 @@ mod tests {
 
         let after = store.after_cursor(3, 10).unwrap();
         assert_eq!(after.len(), 0);
-    }
-
-    #[test]
-    fn cursor_is_too_old_when_older_than_oldest_row() {
-        let (_dir, store) = open();
-
-        add_account(&store, "one", 10);
-        add_account(&store, "two", 10);
-        add_account(&store, "three", 10);
-
-        store.replication_log.remove(key(1)).unwrap();
-        store.replication_log.remove(key(2)).unwrap();
-
-        assert!(store.too_old(1).unwrap());
-        assert!(!store.too_old(2).unwrap());
     }
 }

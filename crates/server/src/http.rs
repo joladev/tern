@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use anyhow::Context;
 use axum::extract::rejection::QueryRejection;
 use axum::extract::ws::Message;
 use axum::extract::{FromRef, Query, State, WebSocketUpgrade};
@@ -25,6 +26,7 @@ const DEFAULT_LIMIT: usize = 10;
 const PREFLIGHT_MAX_AGE: Duration = Duration::from_secs(86_400);
 const MAX_LIMIT: usize = 100;
 const CHANGE_STREAM_LIMIT: usize = 1000;
+const CHANGE_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Clone)]
 pub struct HttpState {
@@ -376,39 +378,43 @@ async fn subscribe_changes(
     let cursor = params
         .map(|params| params.cursor.unwrap_or(0u64))
         .unwrap_or(0);
-    upgrade.on_upgrade(move |socket| stream_frames(state, cursor, socket))
+    upgrade.on_upgrade(async move |socket| {
+        if let Err(err) = stream_frames(state, cursor, socket).await {
+            tracing::error!("subscribe changes failed: {err:#}");
+        }
+    })
 }
 
-async fn stream_frames(state: HttpState, mut cursor: u64, mut sink: impl Sink<Message> + Unpin) {
+/// There is no heartbeat implementation because under all normal circumstances the
+/// rate of events will be fairly consistent.
+async fn stream_frames(
+    state: HttpState,
+    mut cursor: u64,
+    mut sink: impl Sink<Message, Error: std::error::Error + Send + Sync + 'static> + Unpin,
+) -> anyhow::Result<()> {
     let mut subscription = state.store.replication_log_subscriber();
 
     loop {
         let store = Arc::clone(&state.store);
-        let rows = store.after_cursor(cursor, CHANGE_STREAM_LIMIT);
-
-        let changes = match rows {
-            Ok(changes) => changes,
-            Err(err) => {
-                return tracing::error!(
-                    "reading after cursor failed: {}",
-                    types::error_chain(&err)
-                );
-            }
-        };
+        let changes = store
+            .after_cursor(cursor, CHANGE_STREAM_LIMIT)
+            .context("reading after cursor failed")?;
 
         if changes.is_empty() {
-            if subscription.changed().await.is_err() {
-                return;
-            }
-            continue;
+            subscription.changed().await?;
         }
 
         for change in changes {
             let mut frame = change.0.to_be_bytes().to_vec();
             frame.extend_from_slice(&change.1);
-            if sink.send(Message::binary(frame)).await.is_err() {
-                return;
-            }
+
+            tokio::time::timeout(
+                CHANGE_STREAM_IDLE_TIMEOUT,
+                sink.send(Message::binary(frame)),
+            )
+            .await
+            .context("timed out sending frame")?
+            .context("failed sending frame")?;
             cursor = change.0;
         }
     }
@@ -708,5 +714,21 @@ mod tests {
         let position = position_from_message(message);
 
         assert_eq!(position, 3);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stream_frames_times_out_on_send() {
+        let fixture = fixture();
+        let name = "alice";
+        let account = account(name);
+        write_account(fixture.state.store.as_ref(), name, &account);
+        write_account(fixture.state.store.as_ref(), name, &account);
+        write_account(fixture.state.store.as_ref(), name, &account);
+
+        let (sender, _receiver) = tokio::sync::mpsc::channel::<Message>(1);
+        let sink = tokio_util::sync::PollSender::new(sender);
+
+        let result = stream_frames(fixture.state.clone(), 1, sink).await;
+        assert!(result.unwrap_err().is::<tokio::time::error::Elapsed>());
     }
 }

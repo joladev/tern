@@ -13,7 +13,7 @@ use crate::{BackfillProgress, EnrichmentRow, Error};
 const DIRECTORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/snapshots");
 const TIME: &str = "2024-01-01T00:00:00Z";
 
-pub(crate) trait Snapshotted {
+pub trait Snapshotted {
     const NAME: &'static str;
 
     fn sample() -> Self;

@@ -1,4 +1,4 @@
-mod codec;
+pub mod codec;
 mod migration;
 mod queue;
 mod replication;

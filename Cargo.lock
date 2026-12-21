@@ -2204,6 +2204,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "replication"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "store",
+ "thiserror",
+ "tokio",
+ "tokio-tungstenite 0.30.0",
+ "tracing",
+ "types",
+]
+
+[[package]]
 name = "reqwest"
 version = "0.13.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

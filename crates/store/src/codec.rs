@@ -10,7 +10,7 @@ use crate::{BackfillProgress, EnrichmentRow, Error};
 
 use versions::{AccountV2, JobV1};
 
-pub(crate) trait Stored: Snapshotted + Serialize + DeserializeOwned {
+pub trait Stored: Snapshotted + Serialize + DeserializeOwned {
     const VERSION: u8 = 1;
 
     fn from_version(version: u8, _row: &[u8]) -> Result<Vec<u8>, Error> {
@@ -76,11 +76,11 @@ impl Stored for Option<Did> {}
 impl Stored for u64 {}
 impl Stored for Change {}
 
-pub(crate) fn encode<T: Stored>(value: &T) -> Result<Vec<u8>, Error> {
+pub fn encode<T: Stored>(value: &T) -> Result<Vec<u8>, Error> {
     Ok(postcard::to_extend(value, vec![T::VERSION])?)
 }
 
-pub(crate) fn decode<T: Stored>(bytes: &[u8]) -> Result<T, Error> {
+pub fn decode<T: Stored>(bytes: &[u8]) -> Result<T, Error> {
     let (&stored, row) = bytes
         .split_first()
         .ok_or(postcard::Error::DeserializeUnexpectedEnd)?;

@@ -22,7 +22,7 @@ use tokio::sync::mpsc;
 use tokio::task::JoinSet;
 use tokio_util::sync::CancellationToken;
 use tracing_subscriber::EnvFilter;
-use types::Did;
+use types::{Did, Input};
 
 use applier::Applier;
 use feed::Feed;
@@ -36,7 +36,6 @@ use triggers::jetstream::Jetstream;
 use triggers::labeler::Labeler;
 use triggers::stale::Stale;
 
-use crate::applier::Input;
 use crate::http::{HttpState, MetricsState};
 use crate::replica::Replica;
 
@@ -284,7 +283,7 @@ fn spawn_primary_tasks(
     cancel: &CancellationToken,
     store: &Arc<Store>,
     args: ServeArgs,
-    apply_queue: mpsc::Sender<Input>,
+    apply_queue: mpsc::Sender<Vec<Input>>,
 ) -> anyhow::Result<()> {
     let cursor = store.jetstream_position()?;
     tracing::info!(?cursor, "starting");
@@ -371,9 +370,9 @@ fn spawn_replica_tasks(
     cancel: &CancellationToken,
     store: &Arc<Store>,
     args: ServeArgs,
-    apply_queue: mpsc::Sender<Input>,
+    apply_queue: mpsc::Sender<Vec<Input>>,
 ) -> anyhow::Result<()> {
-    let position = store.replica_position()?.unwrap_or(0);
+    let position = store.replication_log_position();
     let primary_url = args.primary_url.context("primary URL not set")?;
 
     let subscription = replication::subscribe(primary_url, position, REPLICA_QUEUE_SIZE);

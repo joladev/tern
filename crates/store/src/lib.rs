@@ -25,7 +25,6 @@ const GIB: u64 = 1024 * 1024 * 1024;
 const LOG_LIMIT_BYTES: u64 = 24 * GIB;
 const LOG_AGE_SECONDS: Option<u64> = Some(Duration::from_hours(7 * 24).as_secs());
 pub(crate) const REPLICATION_LOG_POSITION: &str = "position:log";
-pub(crate) const REPLICA_POSITION: &str = "position:replica";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -280,7 +279,7 @@ fn replication_log_position(meta: &Keyspace) -> Result<Option<u64>, Error> {
 mod tests {
     use super::*;
 
-    use types::{Change, ChangeKind, Facts, JobKey, Status};
+    use types::{Change, ChangeKind, Facts, Input, JobKey, Status};
 
     fn did(name: &str) -> Did {
         Did::try_from(format!("did:plc:{name}")).unwrap()
@@ -331,7 +330,7 @@ mod tests {
 
     fn add_account(store: &Store, name: &str, fetched_at: i64) {
         let change = facts_change(did(name), Facts::default(), fetched_at);
-        store.write(change).unwrap();
+        store.write(Input::Primary(change)).unwrap();
     }
 
     #[test]
@@ -341,7 +340,7 @@ mod tests {
             add_account(&store, name, 10);
         }
         let labelled = labels_change(did("b"), vec![issued(label("spam"))]);
-        store.write(labelled).unwrap();
+        store.write(Input::Primary(labelled)).unwrap();
         let rows = store.accounts_after(Some(&did("a")), 10).unwrap();
 
         let found: Vec<_> = rows.into_iter().map(|row| (row.did, row.labels)).collect();
@@ -362,7 +361,9 @@ mod tests {
             enrichment: Some(enrichment.clone()),
             ..Facts::default()
         };
-        store.write(facts_change(did("a"), followed, 10)).unwrap();
+        store
+            .write(Input::Primary(facts_change(did("a"), followed, 10)))
+            .unwrap();
 
         let dids =
             |rows: Vec<StoredAccount>| rows.into_iter().map(|row| row.did).collect::<Vec<_>>();
@@ -381,7 +382,7 @@ mod tests {
         }
         for (name, val) in [("a", "one"), ("b", "two"), ("c", "three")] {
             let change = labels_change(did(name), vec![issued(label(val))]);
-            store.write(change).unwrap();
+            store.write(Input::Primary(change)).unwrap();
         }
 
         let rows = store.accounts_after(None, 10).unwrap();
@@ -418,7 +419,9 @@ mod tests {
             status: Some(Status::Inactive),
             ..Facts::default()
         };
-        store.write(facts_change(did("a"), inactive, 10)).unwrap();
+        store
+            .write(Input::Primary(facts_change(did("a"), inactive, 10)))
+            .unwrap();
 
         let scan = store.scan_stale(None, 20, 3).unwrap();
 
@@ -433,7 +436,9 @@ mod tests {
             status: Some(Status::Inactive),
             ..Facts::default()
         };
-        store.write(facts_change(did("a"), inactive, 10)).unwrap();
+        store
+            .write(Input::Primary(facts_change(did("a"), inactive, 10)))
+            .unwrap();
         let first_write = replication_log_position(&store.meta).unwrap().unwrap();
         drop(store);
         let store = Store::open(dir.path()).unwrap();
@@ -442,7 +447,9 @@ mod tests {
             status: Some(Status::Inactive),
             ..Facts::default()
         };
-        store.write(facts_change(did("a"), inactive, 10)).unwrap();
+        store
+            .write(Input::Primary(facts_change(did("a"), inactive, 10)))
+            .unwrap();
         let second_write = replication_log_position(&store.meta).unwrap().unwrap();
 
         assert_eq!(first_write, 1);

@@ -1,26 +1,27 @@
-use crate::{REPLICA_POSITION, REPLICATION_LOG_POSITION, codec, replication};
+use crate::{REPLICATION_LOG_POSITION, codec, replication};
 use types::{
-    Account, Change, ChangeKind, Did, Facts, LabelRecord, ProfileChange, Status, VerificationChange,
+    Account, Change, ChangeKind, Did, Facts, Input, LabelRecord, ProfileChange, Status,
+    VerificationChange,
 };
 
 use crate::{EnrichmentRow, Error, Store};
 
 impl Store {
-    pub fn write(&self, change: Change) -> Result<(), Error> {
+    pub fn write(&self, input: Input) -> Result<(), Error> {
         let mut batch = self.database.batch();
-        let next_sequence = self.write_log(&mut batch, &change)?;
-        self.write_change(&mut batch, change)?;
-        batch.commit()?;
-        self.replication_log_position.send_replace(next_sequence);
-        Ok(())
-    }
-
-    pub fn replicate(&self, position: u64, change: Change) -> Result<(), Error> {
+        let (position, change) = match input {
+            Input::Primary(change) => {
+                let next_sequence = self.write_log(&mut batch, &change)?;
+                (next_sequence, change)
+            }
+            Input::Replica(position, change) => (position, change),
+        };
         let value = codec::encode(&position)?;
-        let mut batch = self.database.batch();
-        batch.insert(&self.meta, REPLICA_POSITION, value);
+        batch.insert(&self.meta, REPLICATION_LOG_POSITION, value);
+
         self.write_change(&mut batch, change)?;
         batch.commit()?;
+        self.replication_log_position.send_replace(position);
         Ok(())
     }
 
@@ -131,8 +132,7 @@ impl Store {
         let encoded = codec::encode(change)?;
         let next_sequence = *self.replication_log_position.borrow() + 1;
         let key = replication::key(next_sequence);
-        let value = codec::encode(&next_sequence)?;
-        batch.insert(&self.meta, REPLICATION_LOG_POSITION, value);
+
         batch.insert(&self.replication_log, key, encoded);
         Ok(next_sequence)
     }
@@ -147,11 +147,8 @@ impl Store {
         Ok(())
     }
 
-    pub fn replica_position(&self) -> Result<Option<u64>, Error> {
-        let Some(bytes) = self.meta.get(REPLICA_POSITION)? else {
-            return Ok(None);
-        };
-        Ok(Some(codec::decode(&bytes)?))
+    pub fn replication_log_position(&self) -> u64 {
+        *self.replication_log_position.borrow()
     }
 }
 
@@ -240,8 +237,9 @@ mod tests {
         let did = did("alice");
         let fetched_at = 10;
         let change = change_for(did.clone(), facts, fetched_at);
+        let input = Input::Primary(change.clone());
 
-        store.write(change.clone()).expect("minidoc can be written");
+        store.write(input).expect("minidoc can be written");
 
         let account = store
             .account(&did)
@@ -270,7 +268,8 @@ mod tests {
         let change = change_for(did.clone(), facts, fetched_at);
 
         let subscriber = store.replication_log_subscriber();
-        store.write(change.clone()).expect("minidoc can be written");
+        let input = Input::Primary(change.clone());
+        store.write(input).expect("minidoc can be written");
 
         assert_eq!(*subscriber.borrow(), 1u64);
     }
@@ -282,13 +281,13 @@ mod tests {
         let facts = mini_doc(handle.clone());
         let did = did("alice");
         let fetched_at = 10;
-        let first_change = change_for(did.clone(), facts.clone(), fetched_at);
+        let first_change = Input::Primary(change_for(did.clone(), facts.clone(), fetched_at));
         let profile_removed = Facts {
             status: Some(Status::Deleted),
             ..Facts::default()
         };
-        let second_change = change_for(did.clone(), profile_removed, fetched_at);
-        let third_change = change_for(did.clone(), facts.clone(), fetched_at);
+        let second_change = Input::Primary(change_for(did.clone(), profile_removed, fetched_at));
+        let third_change = Input::Primary(change_for(did.clone(), facts.clone(), fetched_at));
 
         store
             .write(first_change)
@@ -319,7 +318,9 @@ mod tests {
             did: did.clone(),
         };
 
-        store.write(change).expect("labels can be written");
+        store
+            .write(Input::Primary(change))
+            .expect("labels can be written");
 
         assert_eq!(store.labels(&did).expect("labels exist"), vec![label]);
     }
@@ -331,15 +332,18 @@ mod tests {
         let spam = issued(label("spam"));
 
         store
-            .write(labels_change(alice.clone(), vec![spam.clone()]))
+            .write(Input::Primary(labels_change(
+                alice.clone(),
+                vec![spam.clone()],
+            )))
             .unwrap();
         assert_eq!(store.labels(&alice).unwrap(), [label("spam")]);
 
         store
-            .write(labels_change(
+            .write(Input::Primary(labels_change(
                 alice.clone(),
                 vec![withdrawn(label("spam")), spam],
-            ))
+            )))
             .unwrap();
         assert!(store.labels(&alice).unwrap().is_empty());
     }
@@ -354,10 +358,10 @@ mod tests {
         };
 
         store
-            .write(labels_change(
+            .write(Input::Primary(labels_change(
                 alice.clone(),
                 vec![issued(version("a")), withdrawn(version("b"))],
-            ))
+            )))
             .unwrap();
 
         assert_eq!(store.labels(&alice).unwrap(), [version("a")]);
@@ -375,17 +379,22 @@ mod tests {
             ..mini_doc("alice.test".parse().ok())
         };
         store
-            .write(change_for(alice.clone(), followed, 10))
+            .write(Input::Primary(change_for(alice.clone(), followed, 10)))
             .unwrap();
         store
-            .write(labels_change(alice.clone(), vec![issued(label("spam"))]))
+            .write(Input::Primary(labels_change(
+                alice.clone(),
+                vec![issued(label("spam"))],
+            )))
             .unwrap();
         let deleted = Facts {
             status: Some(Status::Deleted),
             ..Facts::default()
         };
 
-        store.write(change_for(alice.clone(), deleted, 10)).unwrap();
+        store
+            .write(Input::Primary(change_for(alice.clone(), deleted, 10)))
+            .unwrap();
         let blank = Account {
             active: false,
             ..Account::default()
@@ -402,12 +411,13 @@ mod tests {
         let facts = mini_doc(handle.clone());
         let did = did("alice");
         let fetched_at = 10;
-        let change = change_for(did.clone(), facts, fetched_at);
         let expected_replica_position = 7;
+        let change = Input::Replica(
+            expected_replica_position,
+            change_for(did.clone(), facts, fetched_at),
+        );
 
-        store
-            .replicate(expected_replica_position, change.clone())
-            .expect("minidoc can be written");
+        store.write(change.clone()).expect("minidoc can be written");
 
         let account = store
             .account(&did)
@@ -423,10 +433,7 @@ mod tests {
             .replication_log(replication::key(1u64))
             .expect("can read from store");
         assert_eq!(log, None);
-        let replication_position = store
-            .replica_position()
-            .expect("can read from store")
-            .expect("position exists");
+        let replication_position = store.replication_log_position();
         assert_eq!(replication_position, expected_replica_position);
     }
 }

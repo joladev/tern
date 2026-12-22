@@ -524,6 +524,20 @@ pub struct Change {
     pub did: Did,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub enum Input {
+    Primary(Change),
+    Replica(u64, Change),
+}
+
+impl Input {
+    pub fn change(&self) -> &Change {
+        match self {
+            Input::Primary(change) | Input::Replica(_, change) => change,
+        }
+    }
+}
+
 pub fn error_chain(error: &(dyn Error + 'static)) -> String {
     iter::successors(Some(error), |&error| error.source())
         .map(ToString::to_string)

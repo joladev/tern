@@ -5,16 +5,14 @@ use anyhow::Context as _;
 use store::{Queued, Store};
 use tokio::sync::mpsc;
 use tokio::time::sleep;
-use types::{Change, ChangeKind, LabelJob};
-
-use crate::applier::Input;
+use types::{Change, ChangeKind, Input, LabelJob};
 
 const BATCH_SIZE: usize = 200;
 const IDLE_PAUSE: Duration = Duration::from_millis(100);
 
 pub struct Feed {
     pub store: Arc<Store>,
-    pub batches: mpsc::Sender<Input>,
+    pub batches: mpsc::Sender<Vec<Input>>,
 }
 
 impl Feed {
@@ -29,18 +27,20 @@ impl Feed {
             }
             let batch = batch_from_label_job(jobs);
 
-            let sent = self.batches.send(Input::Batch(batch)).await;
+            let sent = self.batches.send(batch).await;
             sent.context("the applier stopped")?;
         }
     }
 }
 
-pub(crate) fn batch_from_label_job(jobs: Vec<Queued<LabelJob>>) -> Vec<Change> {
+pub(crate) fn batch_from_label_job(jobs: Vec<Queued<LabelJob>>) -> Vec<Input> {
     jobs.into_iter()
-        .map(|queued| Change {
-            key: queued.key,
-            kind: ChangeKind::Labels(queued.job.records),
-            did: queued.job.did,
+        .map(|queued| {
+            Input::Primary(Change {
+                key: queued.key,
+                kind: ChangeKind::Labels(queued.job.records),
+                did: queued.job.did,
+            })
         })
         .collect()
 }
@@ -67,10 +67,7 @@ mod tests {
 
         tokio::spawn(Feed { store, batches }.run());
 
-        if let Input::Batch(batch) = outbox.recv().await.unwrap() {
-            assert_eq!(batch[0].kind, change_kind);
-        } else {
-            panic!();
-        }
+        let batch = outbox.recv().await.unwrap();
+        assert_eq!(batch[0].change().kind, change_kind);
     }
 }

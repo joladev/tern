@@ -6,17 +6,12 @@ use search::{Actor, Writer};
 use store::Store;
 use tokio::sync::mpsc;
 use tokio::task::block_in_place;
-use types::{Account, Change, Did, Enrichment, JobKey, Label};
+use types::{Account, Did, Enrichment, Input, JobKey, Label};
 
 use crate::score;
 
 const REBUILD_CHUNK: usize = 1000;
 const COMMIT_INTERVAL: Duration = Duration::from_secs(1);
-
-pub enum Input {
-    Batch(Vec<Change>),
-    Replicated { position: u64, change: Change },
-}
 
 struct Rebuild {
     after: Option<Did>,
@@ -41,16 +36,15 @@ impl Applier {
         }
     }
 
-    pub async fn run(mut self, mut inbox: mpsc::Receiver<Input>) -> anyhow::Result<()> {
+    pub async fn run(mut self, mut inbox: mpsc::Receiver<Vec<Input>>) -> anyhow::Result<()> {
         if self.index.needs_rebuild() {
             self.start_rebuild()?;
         }
         let mut commit = tokio::time::interval(COMMIT_INTERVAL);
         loop {
             tokio::select! {
-                batch = inbox.recv() => match batch {
-                    Some(Input::Batch(batch)) => block_in_place(|| self.apply_batch(batch))?,
-                    Some(Input::Replicated{ position, change }) => block_in_place(|| self.replicate(position, change))?,
+                input = inbox.recv() => match input {
+                    Some(input) => block_in_place(|| self.apply_batch(input))?,
                     None => break,
                 },
                 _ = commit.tick() => block_in_place(|| self.commit())?,
@@ -117,30 +111,26 @@ impl Applier {
         Ok(())
     }
 
-    fn apply_batch(&mut self, batch: Vec<Change>) -> anyhow::Result<()> {
-        for change in batch {
-            let key = change.key;
-            self.apply_change(change)?;
-            self.finished_job_keys.push(key);
+    fn apply_batch(&mut self, inputs: Vec<Input>) -> anyhow::Result<()> {
+        for input in inputs {
+            let key = match &input {
+                Input::Primary(change) => Some(change.key),
+                Input::Replica(_, _) => None,
+            };
+            self.apply_change(input)?;
+            if let Some(key) = key {
+                self.finished_job_keys.push(key);
+            }
         }
         self.has_changes = true;
         Ok(())
     }
 
-    fn apply_change(&mut self, change: Change) -> anyhow::Result<()> {
-        let did = change.did.clone();
+    fn apply_change(&mut self, input: Input) -> anyhow::Result<()> {
+        let did = input.change().did.clone();
         let current_document = self.document(&did)?;
-        self.store.write(change)?;
+        self.store.write(input)?;
         self.reindex(&did, current_document)
-    }
-
-    fn replicate(&mut self, position: u64, change: Change) -> anyhow::Result<()> {
-        let did = change.did.clone();
-        let current_document = self.document(&did)?;
-        self.store.replicate(position, change)?;
-        self.reindex(&did, current_document)?;
-        self.has_changes = true;
-        Ok(())
     }
 
     fn reindex(&self, did: &Did, before: Option<(Actor, u64)>) -> anyhow::Result<()> {
@@ -224,8 +214,8 @@ fn now() -> i64 {
 mod tests {
     use store::Lane;
     use types::{
-        AppviewVerification, ChangeKind, Datetime, Facts, Fetched, Handle, Job, JobKind, LabelJob,
-        LabelRecord, MiniDoc, Profile, ProfileChange, SelfLabels, SigningKey, Status,
+        AppviewVerification, Change, ChangeKind, Datetime, Facts, Fetched, Handle, Job, JobKind,
+        LabelJob, LabelRecord, MiniDoc, Profile, ProfileChange, SelfLabels, SigningKey, Status,
         VerificationChange, VerificationState,
     };
 
@@ -433,7 +423,10 @@ mod tests {
                 fetched_at: now(),
             },
         };
-        fixture.applier.replicate(1, change).unwrap();
+        fixture
+            .applier
+            .apply_batch(vec![Input::Replica(1, change)])
+            .unwrap();
         fixture.applier.commit().expect("applier can commit");
 
         assert_eq!(fixture.found("ali"), ["alice.test"]);
@@ -595,7 +588,7 @@ mod tests {
                 fetched_at: created,
             },
         };
-        fixture.store.write(stale).unwrap();
+        fixture.store.write(Input::Primary(stale)).unwrap();
         let anna = Actor {
             did: did("anna"),
             handle: "anna.test".parse().unwrap(),

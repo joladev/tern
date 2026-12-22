@@ -6,9 +6,8 @@ use futures_util::future::join_all;
 use store::{Lane, Queued, Store};
 use tokio::sync::mpsc;
 use tokio::time::sleep;
-use types::{Change, ChangeKind, Facts, Fetched, Job};
+use types::{Change, ChangeKind, Facts, Fetched, Input, Job};
 
-use crate::applier::Input;
 use crate::sources::Source;
 
 const BATCH_SIZE: usize = 200;
@@ -17,7 +16,7 @@ const IDLE_PAUSE: Duration = Duration::from_millis(100);
 pub struct Refresh {
     pub store: Arc<Store>,
     pub sources: Vec<Box<dyn Source>>,
-    pub batches: mpsc::Sender<Input>,
+    pub batches: mpsc::Sender<Vec<Input>>,
 }
 
 impl Refresh {
@@ -29,17 +28,14 @@ impl Refresh {
                 sleep(IDLE_PAUSE).await;
                 continue;
             }
-
             let jobs: Vec<&Job> = queued.iter().map(|queued| &queued.job).collect();
             let asked = self
                 .sources
                 .iter()
                 .map(|source| request(source.as_ref(), &jobs));
             let fetched = join_all(asked).await;
-
-            let batch = batch_from_queued(queued, fetched);
-
-            let sent = self.batches.send(Input::Batch(batch)).await;
+            let inputs = batch_from_queued(queued, fetched);
+            let sent = self.batches.send(inputs).await;
             sent.context("the applier stopped")?;
         }
     }
@@ -62,7 +58,7 @@ async fn request(source: &dyn Source, jobs: &[&Job]) -> Fetched {
     fetched
 }
 
-pub(crate) fn batch_from_queued(queued: Vec<Queued>, fetched: Vec<Fetched>) -> Vec<Change> {
+pub(crate) fn batch_from_queued(queued: Vec<Queued>, fetched: Vec<Fetched>) -> Vec<Input> {
     queued
         .into_iter()
         .map(|mut queued| {
@@ -81,6 +77,7 @@ pub(crate) fn batch_from_queued(queued: Vec<Queued>, fetched: Vec<Fetched>) -> V
                 did,
             }
         })
+        .map(Input::Primary)
         .collect()
 }
 
@@ -142,10 +139,7 @@ mod tests {
 
         tokio::spawn(refresh.run());
 
-        if let Input::Batch(result) = outbox.recv().await.expect("there is a result") {
-            assert_eq!(result.len(), 3);
-        } else {
-            panic!();
-        }
+        let result = outbox.recv().await.expect("there is a result");
+        assert_eq!(result.len(), 3);
     }
 }

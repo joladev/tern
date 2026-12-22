@@ -513,7 +513,7 @@ mod tests {
     use super::*;
 
     use axum::http::Uri;
-    use types::{Change, ChangeKind, Facts, JobKey, MiniDoc};
+    use types::{Change, ChangeKind, Facts, Input, JobKey, MiniDoc};
 
     struct Fixture {
         _dir: tempfile::TempDir,
@@ -582,7 +582,7 @@ mod tests {
                 fetched_at: 0,
             },
         };
-        store.write(change).unwrap();
+        store.write(Input::Primary(change)).unwrap();
     }
 
     fn label(exp: Option<&str>) -> Label {

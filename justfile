@@ -27,5 +27,8 @@ fmt:
 dev:
     RUST_LOG=info TERN_DATA_DIR=data cargo run -p server --release -- serve
 
+replica:
+    RUST_LOG=info TERN_DATA_DIR=replica-data TERN_BIND=127.0.0.1:3001 TERN_METRICS_BIND=127.0.0.1:9001 TERN_PRIMARY_URL=ws://127.0.0.1:3000 cargo run -p server --release -- serve
+
 rebuild:
     TERN_DATA_DIR=data cargo run -p server --release -- rebuild

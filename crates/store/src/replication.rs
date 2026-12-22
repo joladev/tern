@@ -38,7 +38,7 @@ pub fn parse_key(key: &[u8]) -> Result<u64, Error> {
 mod tests {
     use super::*;
 
-    use types::{Change, ChangeKind, Did, Facts, JobKey};
+    use types::{Change, ChangeKind, Did, Facts, Input, JobKey};
 
     fn open() -> (tempfile::TempDir, Store) {
         let dir = tempfile::tempdir().unwrap();
@@ -63,7 +63,7 @@ mod tests {
 
     fn add_account(store: &Store, name: &str, fetched_at: i64) {
         let change = facts_change(did(name), Facts::default(), fetched_at);
-        store.write(change).unwrap();
+        store.write(Input::Primary(change)).unwrap();
     }
 
     #[test]

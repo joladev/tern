@@ -17,6 +17,7 @@ const MAX_PINGS: u32 = 3;
 const SUBSCRIBE_PATH: &str = "/xrpc/town.cove.actor.subscribeChanges";
 const MIN_RETRY_DELAY: Duration = Duration::from_secs(1);
 const MAX_RETRY_DELAY: Duration = Duration::from_secs(300);
+const BATCH_SIZE: usize = 200;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -35,8 +36,13 @@ pub struct Subscription {
 }
 
 impl Subscription {
-    pub async fn next(&mut self) -> Result<(u64, Change), Error> {
-        self.queue.recv().await.unwrap_or(Err(Error::Stopped))
+    pub async fn next(&mut self) -> Result<Vec<(u64, Change)>, Error> {
+        let mut buffer = Vec::with_capacity(BATCH_SIZE);
+        let count = self.queue.recv_many(&mut buffer, BATCH_SIZE).await;
+        if count == 0 {
+            return Err(Error::Stopped);
+        }
+        buffer.into_iter().collect()
     }
 
     pub fn queue_depth(&self) -> usize {
@@ -260,7 +266,7 @@ mod tests {
 
         let mut subscription = subscribe_quickly(url, 0);
 
-        assert_eq!(subscription.next().await.unwrap(), (1u64, change));
+        assert_eq!(subscription.next().await.unwrap(), vec![(1u64, change)]);
         let _sockets = server.await.unwrap();
     }
 
@@ -284,8 +290,8 @@ mod tests {
 
         let mut subscription = subscribe_quickly(url, 4);
 
-        assert_eq!(subscription.next().await.unwrap(), (5, change()));
-        assert_eq!(subscription.next().await.unwrap(), (6, change()));
+        assert_eq!(subscription.next().await.unwrap(), vec![(5, change())]);
+        assert_eq!(subscription.next().await.unwrap(), vec![(6, change())]);
         let _sockets = server.await.unwrap();
         let urls = urls.lock().unwrap();
         assert!(urls[0].ends_with("?cursor=4"), "{}", urls[0]);

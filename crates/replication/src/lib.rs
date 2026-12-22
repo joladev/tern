@@ -45,7 +45,7 @@ impl Subscription {
 fn decode_frame(frame: &[u8]) -> Result<(u64, Change), Error> {
     let (first, rest) = frame.split_first_chunk::<8>().ok_or(Error::TooShort)?;
     let position = u64::from_be_bytes(*first);
-    let change = store::codec::decode(rest).map_err(|e| Error::Decode(e))?;
+    let change = store::codec::decode(rest).map_err(Error::Decode)?;
     Ok((position, change))
 }
 
@@ -168,7 +168,7 @@ mod tests {
     use futures_util::SinkExt;
     use tokio::net::TcpListener;
     use tokio_tungstenite::accept_hdr_async;
-    use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
+    use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
 
     use types::{ChangeKind, JobKey};
 

@@ -25,6 +25,7 @@ const GIB: u64 = 1024 * 1024 * 1024;
 const LOG_LIMIT_BYTES: u64 = 24 * GIB;
 const LOG_AGE_SECONDS: Option<u64> = Some(Duration::from_hours(7 * 24).as_secs());
 pub(crate) const REPLICATION_LOG_POSITION: &str = "position:log";
+pub(crate) const REPLICA_POSITION: &str = "position:replica";
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {

@@ -1,4 +1,4 @@
-use crate::{REPLICATION_LOG_POSITION, codec, replication};
+use crate::{REPLICA_POSITION, REPLICATION_LOG_POSITION, codec, replication};
 use types::{
     Account, Change, ChangeKind, Did, Facts, LabelRecord, ProfileChange, Status, VerificationChange,
 };
@@ -8,18 +8,33 @@ use crate::{EnrichmentRow, Error, Store};
 impl Store {
     pub fn write(&self, change: Change) -> Result<(), Error> {
         let mut batch = self.database.batch();
-
         let next_sequence = self.write_log(&mut batch, &change)?;
-
-        match change.kind {
-            ChangeKind::Facts { facts, fetched_at } => {
-                self.write_facts(&mut batch, &change.did, *facts, fetched_at)
-            }
-            ChangeKind::Labels(labels) => self.write_labels(&mut batch, &change.did, &labels),
-        }?;
+        self.write_change(&mut batch, change)?;
         batch.commit()?;
         self.replication_log_position.send_replace(next_sequence);
         Ok(())
+    }
+
+    pub fn replicate(&self, position: u64, change: Change) -> Result<(), Error> {
+        let value = codec::encode(&position)?;
+        let mut batch = self.database.batch();
+        batch.insert(&self.meta, REPLICA_POSITION, value);
+        self.write_change(&mut batch, change)?;
+        batch.commit()?;
+        Ok(())
+    }
+
+    fn write_change(
+        &self,
+        batch: &mut fjall::OwnedWriteBatch,
+        change: Change,
+    ) -> Result<(), Error> {
+        match change.kind {
+            ChangeKind::Facts { facts, fetched_at } => {
+                self.write_facts(batch, &change.did, *facts, fetched_at)
+            }
+            ChangeKind::Labels(labels) => self.write_labels(batch, &change.did, &labels),
+        }
     }
 
     fn write_facts(
@@ -130,6 +145,13 @@ impl Store {
         batch.insert(&self.accounts, did.as_str(), codec::encode(&blank)?);
         batch.remove(&self.enrichment, did.as_str());
         Ok(())
+    }
+
+    pub fn replica_position(&self) -> Result<Option<u64>, Error> {
+        let Some(bytes) = self.meta.get(REPLICA_POSITION)? else {
+            return Ok(None);
+        };
+        Ok(Some(codec::decode(&bytes)?))
     }
 }
 
@@ -371,5 +393,40 @@ mod tests {
         assert_eq!(store.account(&alice).unwrap(), Some(blank));
         assert_eq!(store.enrichment(&alice).unwrap(), Enrichment::default());
         assert_eq!(store.labels(&alice).unwrap(), [label("spam")]);
+    }
+
+    #[test]
+    fn replicated_changes_are_written() {
+        let (_dir, store) = open();
+        let handle: Option<Handle> = "alice.test".parse().ok();
+        let facts = mini_doc(handle.clone());
+        let did = did("alice");
+        let fetched_at = 10;
+        let change = change_for(did.clone(), facts, fetched_at);
+        let expected_replica_position = 7;
+
+        store
+            .replicate(expected_replica_position, change.clone())
+            .expect("minidoc can be written");
+
+        let account = store
+            .account(&did)
+            .expect("can read from store")
+            .expect("account exists");
+        assert_eq!(&account.handle, &handle);
+        let enrichment_row = store
+            .enrichment_row(&did)
+            .expect("can read from store")
+            .expect("row exists");
+        assert_eq!(enrichment_row.fetched_at, fetched_at);
+        let log = store
+            .replication_log(replication::key(1u64))
+            .expect("can read from store");
+        assert_eq!(log, None);
+        let replication_position = store
+            .replica_position()
+            .expect("can read from store")
+            .expect("position exists");
+        assert_eq!(replication_position, expected_replica_position);
     }
 }

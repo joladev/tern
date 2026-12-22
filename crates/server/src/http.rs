@@ -9,7 +9,7 @@ use axum::http::{Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use futures_util::{Sink, SinkExt};
+use futures_util::{Sink, SinkExt, StreamExt};
 use jiff::Timestamp;
 use search::{Actor, Reader};
 use serde::{Deserialize, Serialize, Serializer};
@@ -379,8 +379,23 @@ async fn subscribe_changes(
         .map(|params| params.cursor.unwrap_or(0u64))
         .unwrap_or(0);
     upgrade.on_upgrade(async move |socket| {
-        if let Err(err) = stream_frames(state, cursor, socket).await {
-            tracing::error!("subscribe changes failed: {err:#}");
+        let (sink, mut stream) = socket.split();
+
+        let reading = async { while let Some(Ok(_)) = stream.next().await {} };
+
+        tokio::select! {
+            result = stream_frames(state, cursor, sink) => {
+                if let Err(err) = result {
+                            if err.is::<axum::Error>() {
+                                tracing::info!("replica disconnected");
+                            } else {
+                                tracing::error!("subscribe changes failed: {err}");
+                            }
+                        }
+            }
+            () = reading => {
+                tracing::info!("replica disconnected");
+            }
         }
     })
 }

@@ -2,6 +2,7 @@ mod applier;
 mod feed;
 mod http;
 mod refresh;
+mod replica;
 mod score;
 mod sources;
 mod telemetry;
@@ -35,13 +36,16 @@ use triggers::jetstream::Jetstream;
 use triggers::labeler::Labeler;
 use triggers::stale::Stale;
 
+use crate::applier::Input;
 use crate::http::{HttpState, MetricsState};
+use crate::replica::Replica;
 
 #[global_allocator]
 static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 const APPLY_QUEUE_SIZE: usize = 1024;
 const JETSTREAM_QUEUE_SIZE: usize = 10_000;
+const REPLICA_QUEUE_SIZE: usize = 10_000;
 const LABELER_QUEUE_SIZE: usize = 1_000;
 const HTTP_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
@@ -139,6 +143,8 @@ struct ServeArgs {
     labelers: Vec<Did>,
     #[arg(long, env = "TERN_PLC_URL", default_value = "https://plc.directory")]
     plc_url: String,
+    #[arg(long, env = "TERN_PRIMARY_URL", default_value = None)]
+    primary_url: Option<String>,
 }
 
 #[tokio::main]
@@ -165,86 +171,14 @@ fn init_logging(format: LogFormat) {
 async fn serve(data_dir: &Path, args: ServeArgs) -> anyhow::Result<()> {
     let store = open_store(data_dir)?;
     let (reader, index) = open_index(data_dir)?;
-    let cursor = store.jetstream_position()?;
-    tracing::info!(?cursor, "starting");
-
     let exporter = Arc::new(Exporter::install()?);
-
-    let http_client = reqwest::Client::builder()
-        .user_agent(&args.user_agent)
-        .connect_timeout(HTTP_CONNECT_TIMEOUT)
-        .timeout(HTTP_TIMEOUT)
-        .build()
-        .context("failed to create the HTTP client")?;
-
-    let slingshot = slingshot::Client::new(&args.user_agent, args.slingshot_url)?;
-    let appview = appview::Client::new(&args.user_agent, args.appview_url)?;
-    let relay = relay::Client::new(&args.user_agent, args.relay_url)?;
-    let slingshot_concurrency = args.slingshot_concurrency as usize;
-    let sources: Vec<Box<dyn Source>> = vec![
-        Box::new(SlingshotIdentity {
-            client: slingshot.clone(),
-            concurrency: slingshot_concurrency,
-        }),
-        Box::new(SlingshotProfile {
-            client: slingshot,
-            concurrency: slingshot_concurrency,
-        }),
-        Box::new(Appview {
-            appview_client: appview,
-            concurrency: args.appview_concurrency as usize,
-            relay_client: relay,
-        }),
-    ];
-
-    let mut labelers = Vec::new();
-    for did in args.labelers {
-        let cursor = store.labeler_position(&did)?.unwrap_or(0);
-        let subscription = labeler::subscribe(
-            http_client.clone(),
-            args.plc_url.clone(),
-            did.clone(),
-            cursor,
-            LABELER_QUEUE_SIZE,
-        );
-        labelers.push(Labeler {
-            labeler: did,
-            subscription,
-            store: Arc::clone(&store),
-        });
-    }
-
-    let backfill = Backfill {
-        hubble: hubble::Client::new(http_client, args.hubble_url),
-        store: Arc::clone(&store),
-        enabled: args.backfill,
-    };
-    let (apply_queue, inbox) = mpsc::channel(APPLY_QUEUE_SIZE);
-    let applier = Applier::new(Arc::clone(&store), index);
-    let jetstream = Jetstream {
-        subscription: jetstream::subscribe(args.jetstream_url, cursor, JETSTREAM_QUEUE_SIZE),
-        store: Arc::clone(&store),
-    };
-    let stale = Stale {
-        store: Arc::clone(&store),
-        stale_after: args.refresh_after,
-    };
-    let refresh = Refresh {
-        store: Arc::clone(&store),
-        sources,
-        batches: apply_queue.clone(),
-    };
-    let feed = Feed {
-        store: Arc::clone(&store),
-        batches: apply_queue.clone(),
-    };
-
     let listener = tokio::net::TcpListener::bind(args.bind)
         .await
         .with_context(|| format!("failed to bind {}", args.bind))?;
     let metrics_listener = tokio::net::TcpListener::bind(args.metrics_bind)
         .await
         .with_context(|| format!("failed to bind {}", args.metrics_bind))?;
+
     tracing::info!(
         bind = %args.bind,
         metrics_bind = %args.metrics_bind,
@@ -260,25 +194,30 @@ async fn serve(data_dir: &Path, args: ServeArgs) -> anyhow::Result<()> {
     let metrics_server = axum::serve(metrics_listener, http::metrics_router(metrics_state))
         .with_graceful_shutdown(cancel.clone().cancelled_owned());
     let shutdown = cancel.clone().cancelled_owned();
-    let state = HttpState { reader, store };
+    let state = HttpState {
+        reader,
+        store: Arc::clone(&store),
+    };
     let server = axum::serve(listener, http::router(state)).with_graceful_shutdown(shutdown);
 
+    let (apply_queue, inbox) = mpsc::channel(APPLY_QUEUE_SIZE);
+    let applier = Applier::new(Arc::clone(&store), index);
+
     let mut tasks = JoinSet::new();
-    spawn_finite(&mut tasks, &cancel, backfill.run());
+
     spawn_until_drained(&mut tasks, &cancel, applier.run(inbox));
-    spawn_until_cancelled(&mut tasks, &cancel, jetstream.run());
-    spawn_until_cancelled(&mut tasks, &cancel, stale.run());
-    spawn_until_cancelled(&mut tasks, &cancel, refresh.run());
-    spawn_until_cancelled(&mut tasks, &cancel, feed.run());
-    for labeler in labelers {
-        spawn_until_cancelled(&mut tasks, &cancel, labeler.run());
-    }
     spawn_until_cancelled(&mut tasks, &cancel, async move {
         server.await.context("the HTTP server failed")
     });
     spawn_until_cancelled(&mut tasks, &cancel, async move {
         metrics_server.await.context("the metrics server failed")
     });
+
+    if args.primary_url.is_some() {
+        spawn_replica_tasks(&mut tasks, &cancel, &store, args, apply_queue)?;
+    } else {
+        spawn_primary_tasks(&mut tasks, &cancel, &store, args, apply_queue)?;
+    }
 
     tokio::select! {
         result = shutdown_signal() => result?,
@@ -338,6 +277,114 @@ fn open_store(data_dir: &Path) -> anyhow::Result<Arc<Store>> {
 
 fn open_index(data_dir: &Path) -> anyhow::Result<(search::Reader, search::Writer)> {
     search::open(&data_dir.join("index")).context("failed to open the search index")
+}
+
+fn spawn_primary_tasks(
+    tasks: &mut JoinSet<anyhow::Result<()>>,
+    cancel: &CancellationToken,
+    store: &Arc<Store>,
+    args: ServeArgs,
+    apply_queue: mpsc::Sender<Input>,
+) -> anyhow::Result<()> {
+    let cursor = store.jetstream_position()?;
+    tracing::info!(?cursor, "starting");
+    let http_client = reqwest::Client::builder()
+        .user_agent(&args.user_agent)
+        .connect_timeout(HTTP_CONNECT_TIMEOUT)
+        .timeout(HTTP_TIMEOUT)
+        .build()
+        .context("failed to create the HTTP client")?;
+
+    let slingshot = slingshot::Client::new(&args.user_agent, args.slingshot_url)?;
+    let appview = appview::Client::new(&args.user_agent, args.appview_url)?;
+    let relay = relay::Client::new(&args.user_agent, args.relay_url)?;
+    let slingshot_concurrency = args.slingshot_concurrency as usize;
+    let sources: Vec<Box<dyn Source>> = vec![
+        Box::new(SlingshotIdentity {
+            client: slingshot.clone(),
+            concurrency: slingshot_concurrency,
+        }),
+        Box::new(SlingshotProfile {
+            client: slingshot,
+            concurrency: slingshot_concurrency,
+        }),
+        Box::new(Appview {
+            appview_client: appview,
+            concurrency: args.appview_concurrency as usize,
+            relay_client: relay,
+        }),
+    ];
+
+    let mut labelers = Vec::new();
+    for did in args.labelers {
+        let cursor = store.labeler_position(&did)?.unwrap_or(0);
+        let subscription = labeler::subscribe(
+            http_client.clone(),
+            args.plc_url.clone(),
+            did.clone(),
+            cursor,
+            LABELER_QUEUE_SIZE,
+        );
+        labelers.push(Labeler {
+            labeler: did,
+            subscription,
+            store: Arc::clone(store),
+        });
+    }
+    let backfill = Backfill {
+        hubble: hubble::Client::new(http_client, args.hubble_url),
+        store: Arc::clone(store),
+        enabled: args.backfill,
+    };
+    let jetstream = Jetstream {
+        subscription: jetstream::subscribe(args.jetstream_url, cursor, JETSTREAM_QUEUE_SIZE),
+        store: Arc::clone(store),
+    };
+    let stale = Stale {
+        store: Arc::clone(store),
+        stale_after: args.refresh_after,
+    };
+    let refresh = Refresh {
+        store: Arc::clone(store),
+        sources,
+        batches: apply_queue.clone(),
+    };
+    let feed = Feed {
+        store: Arc::clone(store),
+        batches: apply_queue.clone(),
+    };
+
+    spawn_finite(tasks, cancel, backfill.run());
+    spawn_until_cancelled(tasks, cancel, jetstream.run());
+    spawn_until_cancelled(tasks, cancel, stale.run());
+    spawn_until_cancelled(tasks, cancel, refresh.run());
+    spawn_until_cancelled(tasks, cancel, feed.run());
+    for labeler in labelers {
+        spawn_until_cancelled(tasks, cancel, labeler.run());
+    }
+
+    Ok(())
+}
+
+fn spawn_replica_tasks(
+    tasks: &mut JoinSet<anyhow::Result<()>>,
+    cancel: &CancellationToken,
+    store: &Arc<Store>,
+    args: ServeArgs,
+    apply_queue: mpsc::Sender<Input>,
+) -> anyhow::Result<()> {
+    let position = store.replica_position()?.unwrap_or(0);
+    let primary_url = args.primary_url.context("primary URL not set")?;
+
+    let subscription = replication::subscribe(primary_url, position, REPLICA_QUEUE_SIZE);
+    let replica = Replica {
+        subscription,
+        changes: apply_queue.clone(),
+    };
+
+    spawn_until_cancelled(tasks, cancel, replica.run());
+
+    Ok(())
 }
 
 fn spawn_until_cancelled(

@@ -19,10 +19,11 @@ const SUBSCRIBE_PATH: &str = "/xrpc/network.bsky.jetstream.subscribeEvents";
 const SUBPROTOCOL: &str = "xrpc.v1.json";
 const FILTER: &str = "kinds=commit&kinds=identity&kinds=account\
                       &collections=app.bsky.actor.profile";
-const RECONNECT_DELAY: Duration = Duration::from_secs(1);
 const READ_TIMEOUT: Duration = Duration::from_secs(90);
 const CURSOR_TOO_OLD: &str = "CursorTooOld";
 const OLDEST_RETAINED: u64 = 1_000_000_000_000_000;
+const MIN_RETRY_DELAY: Duration = Duration::from_secs(1);
+const MAX_RETRY_DELAY: Duration = Duration::from_secs(300);
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -94,12 +95,15 @@ impl Connection {
     }
 
     async fn next(&mut self) -> Result<Event, Error> {
+        let mut retry_delay = Duration::ZERO;
+
         loop {
             if let Some(event) = self.read_event().await? {
                 self.cursor = Some(event.seq + 1);
                 return Ok(event);
             }
-            tokio::time::sleep(RECONNECT_DELAY).await;
+            retry_delay = (retry_delay * 2).clamp(MIN_RETRY_DELAY, MAX_RETRY_DELAY);
+            tokio::time::sleep(retry_delay).await;
         }
     }
 

@@ -2550,6 +2550,7 @@ dependencies = [
  "metrics",
  "metrics-exporter-prometheus",
  "relay",
+ "replication",
  "reqwest",
  "search",
  "serde",

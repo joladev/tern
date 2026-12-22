@@ -19,6 +19,24 @@ fn accounts_from_the_stream_become_searchable_quickly() {
 }
 
 #[test]
+fn accounts_from_the_stream_become_searchable_quickly_on_replica() {
+    let harness = Harness::connect();
+    let replica_harness = Harness::connect_replica();
+    harness.create_account("did:plc:fresh", "freshness.test", "Fresh Account");
+
+    let elapsed = replica_harness.wait_for_top_result("freshn", "freshness.test");
+
+    assert!(elapsed < CHANGE_TIMEOUT);
+    let actor = replica_harness.search("freshness.test").remove(0);
+    assert_eq!(actor.did, "did:plc:fresh");
+    assert_eq!(actor.display_name.as_deref(), Some("Fresh Account"));
+    assert_eq!(
+        actor.avatar.as_deref(),
+        Some("https://cdn.bsky.app/img/avatar/plain/did:plc:fresh/bafkreimock"),
+    );
+}
+
+#[test]
 fn fixture_accounts_are_searchable() {
     let harness = Harness::connect();
     let fixture = include_str!("../../fixtures/accounts.jsonl");

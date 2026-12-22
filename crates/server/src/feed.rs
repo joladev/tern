@@ -7,12 +7,14 @@ use tokio::sync::mpsc;
 use tokio::time::sleep;
 use types::{Change, ChangeKind, LabelJob};
 
+use crate::applier::Input;
+
 const BATCH_SIZE: usize = 200;
 const IDLE_PAUSE: Duration = Duration::from_millis(100);
 
 pub struct Feed {
     pub store: Arc<Store>,
-    pub batches: mpsc::Sender<Vec<Change>>,
+    pub batches: mpsc::Sender<Input>,
 }
 
 impl Feed {
@@ -27,7 +29,7 @@ impl Feed {
             }
             let batch = batch_from_label_job(jobs);
 
-            let sent = self.batches.send(batch).await;
+            let sent = self.batches.send(Input::Batch(batch)).await;
             sent.context("the applier stopped")?;
         }
     }
@@ -65,7 +67,10 @@ mod tests {
 
         tokio::spawn(Feed { store, batches }.run());
 
-        let batch = outbox.recv().await.unwrap();
-        assert_eq!(batch[0].kind, change_kind);
+        if let Input::Batch(batch) = outbox.recv().await.unwrap() {
+            assert_eq!(batch[0].kind, change_kind);
+        } else {
+            panic!();
+        }
     }
 }

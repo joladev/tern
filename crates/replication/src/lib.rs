@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use futures_util::StreamExt;
+use futures_util::{SinkExt, StreamExt};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio::time::timeout;
@@ -12,9 +12,11 @@ use types::{Change, error_chain};
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
-const READ_TIMEOUT: Duration = Duration::from_secs(5);
+const PING_INTERVAL: Duration = Duration::from_secs(5);
+const MAX_PINGS: u32 = 3;
 const SUBSCRIBE_PATH: &str = "/xrpc/town.cove.actor.subscribeChanges";
-const RECONNECT_DELAY: Duration = Duration::from_secs(1);
+const MIN_RETRY_DELAY: Duration = Duration::from_secs(1);
+const MAX_RETRY_DELAY: Duration = Duration::from_secs(300);
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -74,7 +76,7 @@ struct Connection {
     base_url: String,
     cursor: u64,
     socket: Option<Socket>,
-    read_timeout: Duration,
+    ping_interval: Duration,
 }
 
 impl Connection {
@@ -83,11 +85,13 @@ impl Connection {
             base_url,
             cursor,
             socket: None,
-            read_timeout: READ_TIMEOUT,
+            ping_interval: PING_INTERVAL,
         }
     }
 
     async fn next(&mut self) -> Result<(u64, Change), Error> {
+        let mut retry_delay = Duration::ZERO;
+
         loop {
             if let Some((position, change)) = self.read_event().await? {
                 if self.cursor > 0 && self.cursor + 1 != position {
@@ -100,7 +104,8 @@ impl Connection {
                 self.cursor = position;
                 return Ok((position, change));
             }
-            tokio::time::sleep(RECONNECT_DELAY).await;
+            retry_delay = (retry_delay * 2).clamp(MIN_RETRY_DELAY, MAX_RETRY_DELAY);
+            tokio::time::sleep(retry_delay).await;
         }
     }
 
@@ -113,15 +118,29 @@ impl Connection {
             },
         };
 
+        let mut pings_sent = 0;
+
         loop {
-            let message = match timeout(self.read_timeout, socket.next()).await {
+            let message = match timeout(self.ping_interval, socket.next()).await {
                 Ok(Some(message)) => message,
                 Ok(None) => break,
-                Err(_) => {
+                Err(_) if pings_sent == MAX_PINGS => {
                     tracing::warn!("Replication went quiet, reconnecting");
                     break;
                 }
+                Err(_) => {
+                    pings_sent += 1;
+                    if socket
+                        .send(Message::Ping(Default::default()))
+                        .await
+                        .is_err()
+                    {
+                        break;
+                    }
+                    continue;
+                }
             };
+            pings_sent = 0;
             let bytes = match message {
                 Ok(Message::Binary(bytes)) => bytes,
                 Ok(_) => continue,
@@ -212,7 +231,7 @@ mod tests {
 
     fn subscribe_quickly(url: String, cursor: u64) -> Subscription {
         let mut connection = Connection::new(url, cursor);
-        connection.read_timeout = SHORT_TIMEOUT;
+        connection.ping_interval = SHORT_TIMEOUT;
         spawn(connection, 1)
     }
 

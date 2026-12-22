@@ -8,6 +8,7 @@ use tokio::sync::mpsc;
 use tokio::time::sleep;
 use types::{Change, ChangeKind, Facts, Fetched, Job};
 
+use crate::applier::Input;
 use crate::sources::Source;
 
 const BATCH_SIZE: usize = 200;
@@ -16,7 +17,7 @@ const IDLE_PAUSE: Duration = Duration::from_millis(100);
 pub struct Refresh {
     pub store: Arc<Store>,
     pub sources: Vec<Box<dyn Source>>,
-    pub batches: mpsc::Sender<Vec<Change>>,
+    pub batches: mpsc::Sender<Input>,
 }
 
 impl Refresh {
@@ -38,7 +39,7 @@ impl Refresh {
 
             let batch = batch_from_queued(queued, fetched);
 
-            let sent = self.batches.send(batch).await;
+            let sent = self.batches.send(Input::Batch(batch)).await;
             sent.context("the applier stopped")?;
         }
     }
@@ -141,8 +142,10 @@ mod tests {
 
         tokio::spawn(refresh.run());
 
-        let result = outbox.recv().await.expect("there is a result");
-
-        assert_eq!(result.len(), 3);
+        if let Input::Batch(result) = outbox.recv().await.expect("there is a result") {
+            assert_eq!(result.len(), 3);
+        } else {
+            panic!();
+        }
     }
 }

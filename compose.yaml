@@ -32,5 +32,21 @@ services:
     volumes:
       - data:/data
 
+  tern-replica:
+    build: .
+    depends_on:
+      - tern
+    environment:
+      RUST_LOG: info
+      TERN_DATA_DIR: /data
+      TERN_BIND: 0.0.0.0:3000
+      TERN_METRICS_BIND: 0.0.0.0:3002
+      TERN_PRIMARY_URL: ws://tern:3000
+    ports:
+      - "127.0.0.1:13003:3000"
+    volumes:
+      - replica-data:/data
+
 volumes:
   data:
+  replica-data:

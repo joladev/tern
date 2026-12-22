@@ -13,16 +13,21 @@ use crate::score;
 const REBUILD_CHUNK: usize = 1000;
 const COMMIT_INTERVAL: Duration = Duration::from_secs(1);
 
+pub enum Input {
+    Batch(Vec<Change>),
+    Replicated { position: u64, change: Change },
+}
+
+struct Rebuild {
+    after: Option<Did>,
+}
+
 pub struct Applier {
     store: Arc<Store>,
     index: Writer,
     has_changes: bool,
     rebuild: Option<Rebuild>,
     finished_job_keys: Vec<JobKey>,
-}
-
-struct Rebuild {
-    after: Option<Did>,
 }
 
 impl Applier {
@@ -36,7 +41,7 @@ impl Applier {
         }
     }
 
-    pub async fn run(mut self, mut inbox: mpsc::Receiver<Vec<Change>>) -> anyhow::Result<()> {
+    pub async fn run(mut self, mut inbox: mpsc::Receiver<Input>) -> anyhow::Result<()> {
         if self.index.needs_rebuild() {
             self.start_rebuild()?;
         }
@@ -44,7 +49,8 @@ impl Applier {
         loop {
             tokio::select! {
                 batch = inbox.recv() => match batch {
-                    Some(batch) => block_in_place(|| self.apply_batch(batch))?,
+                    Some(Input::Batch(batch)) => block_in_place(|| self.apply_batch(batch))?,
+                    Some(Input::Replicated{ position, change }) => block_in_place(|| self.replicate(position, change))?,
                     None => break,
                 },
                 _ = commit.tick() => block_in_place(|| self.commit())?,
@@ -126,6 +132,15 @@ impl Applier {
         let current_document = self.document(&did)?;
         self.store.write(change)?;
         self.reindex(&did, current_document)
+    }
+
+    fn replicate(&mut self, position: u64, change: Change) -> anyhow::Result<()> {
+        let did = change.did.clone();
+        let current_document = self.document(&did)?;
+        self.store.replicate(position, change)?;
+        self.reindex(&did, current_document)?;
+        self.has_changes = true;
+        Ok(())
     }
 
     fn reindex(&self, did: &Did, before: Option<(Actor, u64)>) -> anyhow::Result<()> {
@@ -403,6 +418,23 @@ mod tests {
         let mut fixture = fixture();
 
         fixture.update("a", mini_doc("alice"));
+
+        assert_eq!(fixture.found("ali"), ["alice.test"]);
+    }
+
+    #[test]
+    fn replicated_accounts_with_handles_can_be_searched() {
+        let mut fixture = fixture();
+        let change = Change {
+            key: JobKey([0; 9]),
+            did: did("a"),
+            kind: ChangeKind::Facts {
+                facts: Box::new(mini_doc("alice")),
+                fetched_at: now(),
+            },
+        };
+        fixture.applier.replicate(1, change).unwrap();
+        fixture.applier.commit().expect("applier can commit");
 
         assert_eq!(fixture.found("ali"), ["alice.test"]);
     }

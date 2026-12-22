@@ -19,7 +19,7 @@ const LABELER_SERVICE: &str = "#atproto_labeler";
 const WEB_DID_PREFIX: &str = "did:web:";
 const FUTURE_CURSOR: &str = "FutureCursor";
 const PING_INTERVAL: Duration = Duration::from_secs(30);
-const UNANSWERED_PINGS: u32 = 3;
+const MAX_PINGS: u32 = 3;
 const MIN_RETRY_DELAY: Duration = Duration::from_secs(1);
 const MAX_RETRY_DELAY: Duration = Duration::from_secs(300);
 
@@ -105,7 +105,6 @@ struct Connection {
     labeler: Did,
     cursor: u64,
     socket: Option<Socket>,
-    retry_delay: Duration,
     ping_interval: Duration,
 }
 
@@ -117,21 +116,21 @@ impl Connection {
             labeler,
             cursor,
             socket: None,
-            retry_delay: Duration::ZERO,
             ping_interval: PING_INTERVAL,
         }
     }
 
     async fn next(&mut self) -> Labels {
+        let mut retry_delay = Duration::ZERO;
+
         loop {
             if let Some(labels) = self.read_labels().await {
                 self.cursor = labels.seq;
-                self.retry_delay = Duration::ZERO;
                 return labels;
             }
             self.socket = None;
-            self.retry_delay = (self.retry_delay * 2).clamp(MIN_RETRY_DELAY, MAX_RETRY_DELAY);
-            sleep(self.retry_delay).await;
+            retry_delay = (retry_delay * 2).clamp(MIN_RETRY_DELAY, MAX_RETRY_DELAY);
+            sleep(retry_delay).await;
         }
     }
 
@@ -144,7 +143,7 @@ impl Connection {
             }
         };
 
-        let mut unanswered_pings = 0;
+        let mut pings_sent = 0;
         loop {
             let message = match timeout(self.ping_interval, socket.next()).await {
                 Ok(Some(Ok(message))) => message,
@@ -153,17 +152,17 @@ impl Connection {
                     return None;
                 }
                 Ok(None) => return None,
-                Err(_) if unanswered_pings == UNANSWERED_PINGS => {
+                Err(_) if pings_sent == MAX_PINGS => {
                     tracing::warn!(labeler = %self.labeler, "the labeler went quiet, reconnecting");
                     return None;
                 }
                 Err(_) => {
-                    unanswered_pings += 1;
+                    pings_sent += 1;
                     socket.send(Message::Ping(Default::default())).await.ok()?;
                     continue;
                 }
             };
-            unanswered_pings = 0;
+            pings_sent = 0;
             let Message::Binary(bytes) = message else {
                 continue;
             };

@@ -8,6 +8,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 const SERVICE_URL: &str = "http://127.0.0.1:13000";
+const REPLICA_URL: &str = "http://127.0.0.1:13003";
 const MOCK_URL: &str = "http://127.0.0.1:13001";
 const METRICS_URL: &str = "http://127.0.0.1:13002";
 const SEARCH_PATH: &str = "/xrpc/town.cove.actor.searchActorsTypeahead";
@@ -51,19 +52,30 @@ struct ResolveMiniDocResponse {
 
 pub struct Harness {
     client: Client,
+    url: String,
 }
 
 impl Harness {
     pub fn connect() -> Harness {
         let harness = Harness {
             client: Client::new(),
+            url: SERVICE_URL.to_owned(),
+        };
+        harness.wait_until_healthy();
+        harness
+    }
+
+    pub fn connect_replica() -> Harness {
+        let harness = Harness {
+            client: Client::new(),
+            url: REPLICA_URL.to_owned(),
         };
         harness.wait_until_healthy();
         harness
     }
 
     pub fn wait_until_healthy(&self) {
-        let url = format!("{SERVICE_URL}/xrpc/_health");
+        let url = format!("{}/xrpc/_health", self.url);
         let healthy = || self.client.get(&url).send().is_ok();
         assert!(
             wait_for(STARTUP_TIMEOUT, healthy),
@@ -101,7 +113,7 @@ impl Harness {
     }
 
     pub fn stats(&self) -> Value {
-        let url = format!("{SERVICE_URL}/xrpc/town.cove.actor.getStats");
+        let url = format!("{}/xrpc/town.cove.actor.getStats", self.url);
         let response = self.client.get(url).send().unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         response.json().unwrap()
@@ -123,7 +135,7 @@ impl Harness {
             .client
             .request(
                 reqwest::Method::OPTIONS,
-                format!("{SERVICE_URL}{SEARCH_PATH}"),
+                format!("{}{SEARCH_PATH}", self.url),
             )
             .header("origin", "https://example.test")
             .header("access-control-request-method", "GET")
@@ -136,7 +148,7 @@ impl Harness {
 
     fn search_request(&self, query: &str, limit: &str) -> reqwest::blocking::Response {
         self.client
-            .get(format!("{SERVICE_URL}{SEARCH_PATH}"))
+            .get(format!("{}{SEARCH_PATH}", self.url))
             .query(&[("q", query), ("limit", limit)])
             .send()
             .unwrap()
@@ -144,7 +156,7 @@ impl Harness {
 
     fn request_with_origin(&self, origin: &str) -> reqwest::blocking::Response {
         self.client
-            .get(format!("{SERVICE_URL}{SEARCH_PATH}"))
+            .get(format!("{}{SEARCH_PATH}", self.url))
             .query(&[("q", "a")])
             .header("Origin", origin)
             .send()
@@ -153,7 +165,7 @@ impl Harness {
 
     fn resolve_handle_request(&self, handle: &str) -> reqwest::blocking::Response {
         self.client
-            .get(format!("{SERVICE_URL}{RESOLVE_HANDLE_PATH}"))
+            .get(format!("{}{RESOLVE_HANDLE_PATH}", self.url))
             .query(&[("handle", handle)])
             .send()
             .unwrap()
@@ -161,7 +173,7 @@ impl Harness {
 
     fn resolve_mini_doc_request(&self, handle: &str) -> reqwest::blocking::Response {
         self.client
-            .get(format!("{SERVICE_URL}{RESOLVE_MINI_DOC_PATH}"))
+            .get(format!("{}{RESOLVE_MINI_DOC_PATH}", self.url))
             .query(&[("identifier", handle)])
             .send()
             .unwrap()
@@ -184,7 +196,7 @@ impl Harness {
     }
 
     pub fn public_metrics_status(&self) -> StatusCode {
-        let url = format!("{SERVICE_URL}/metrics");
+        let url = format!("{}/metrics", self.url);
         self.client.get(url).send().unwrap().status()
     }
 

@@ -379,6 +379,7 @@ async fn subscribe_changes(
         .map(|params| params.cursor.unwrap_or(0u64))
         .unwrap_or(0);
     upgrade.on_upgrade(async move |socket| {
+        metrics::gauge!("tern_replication_subscribers").increment(1.0);
         let (sink, mut stream) = socket.split();
 
         let reading = async { while let Some(Ok(_)) = stream.next().await {} };
@@ -397,6 +398,7 @@ async fn subscribe_changes(
                 tracing::info!("replica disconnected");
             }
         }
+        metrics::gauge!("tern_replication_subscribers").decrement(1.0);
     })
 }
 
@@ -460,6 +462,8 @@ async fn render_metrics(State(state): State<MetricsState>) -> String {
     for (keyspace, bytes) in state.store.disk_space() {
         metrics::gauge!("tern_store_bytes", "keyspace" => keyspace).set(bytes as f64);
     }
+    let log_position = state.store.replication_log_position();
+    metrics::gauge!("tern_replication_position").set(log_position as f64);
     match state.reader.disk_space() {
         Ok(bytes) => metrics::gauge!("tern_index_bytes").set(bytes as f64),
         Err(err) => {

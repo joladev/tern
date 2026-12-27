@@ -11,6 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use fjall::config::{BlockSizePolicy, CompressionPolicy, FilterPolicy};
 use fjall::{Database, Keyspace, KeyspaceCreateOptions, KvPair, PersistMode, Slice};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch::Sender;
@@ -24,6 +25,7 @@ const LABELS: &str = "labels";
 const GIB: u64 = 1024 * 1024 * 1024;
 const LOG_LIMIT_BYTES: u64 = 24 * GIB;
 const LOG_AGE_SECONDS: Option<u64> = Some(Duration::from_hours(7 * 24).as_secs());
+const LOG_BLOCK_BYTES: u32 = 64 * 1024;
 pub(crate) const REPLICATION_LOG_POSITION: &str = "position:log";
 
 #[derive(Debug, thiserror::Error)]
@@ -92,9 +94,14 @@ impl Store {
         let queue = database.keyspace("queue", KeyspaceCreateOptions::default)?;
         let queue_state = QueueState::load(&queue)?;
         let replication_log = database.keyspace("replication_log", || {
-            KeyspaceCreateOptions::default().compaction_strategy(Arc::new(
-                fjall::compaction::Fifo::new(LOG_LIMIT_BYTES, LOG_AGE_SECONDS),
-            ))
+            KeyspaceCreateOptions::default()
+                .compaction_strategy(Arc::new(fjall::compaction::Fifo::new(
+                    LOG_LIMIT_BYTES,
+                    LOG_AGE_SECONDS,
+                )))
+                .data_block_compression_policy(CompressionPolicy::all(fjall::CompressionType::Lz4))
+                .data_block_size_policy(BlockSizePolicy::all(LOG_BLOCK_BYTES))
+                .filter_policy(FilterPolicy::disabled())
         })?;
         let replication_log_position = Sender::new(replication_log_position(&meta)?.unwrap_or(0));
         let store = Store {

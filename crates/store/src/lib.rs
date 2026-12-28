@@ -13,9 +13,8 @@ use std::time::Duration;
 
 use fjall::config::{BlockSizePolicy, CompressionPolicy, FilterPolicy};
 use fjall::{Database, Keyspace, KeyspaceCreateOptions, KvPair, PersistMode, Slice};
-use serde::{Deserialize, Serialize};
 use tokio::sync::watch::Sender;
-use types::{Account, Change, Did, Enrichment, Label, LabelRecord};
+use types::{Account, Change, Did, Enrichment, EnrichmentRow, Label, LabelRecord};
 
 use queue::QueueState;
 pub use queue::{Lane, Position, Queued};
@@ -58,18 +57,6 @@ pub struct StoredAccount {
 pub struct Scan {
     pub stale: Vec<Did>,
     pub last: Option<Did>,
-}
-
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
-pub struct BackfillProgress {
-    pub cursor: Option<String>,
-    pub finished: bool,
-}
-
-#[derive(Deserialize, Serialize)]
-pub struct EnrichmentRow {
-    pub enrichment: Enrichment,
-    pub fetched_at: i64,
 }
 
 pub struct Store {

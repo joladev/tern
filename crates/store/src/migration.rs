@@ -1,11 +1,11 @@
 use std::ops::Bound;
 
 use fjall::{Keyspace, PersistMode};
-use types::{Account, Did, Job, LabelJob, LabelRecord};
+use types::{Account, BackfillProgress, Did, EnrichmentRow, Job, LabelJob, LabelRecord};
 
 use crate::codec::{self, Stored};
 use crate::queue::{self, BACKFILL_POSITION, STALE_POSITION};
-use crate::{BackfillProgress, ENRICHMENT, EnrichmentRow, Error, LABELS, Store};
+use crate::{ENRICHMENT, Error, LABELS, Store};
 
 const FORMAT: u32 = 7;
 const FORMAT_KEY: &str = "format";

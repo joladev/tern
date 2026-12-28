@@ -1,9 +1,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use store::{BackfillProgress, Lane, Position, Store};
+use store::{Lane, Position, Store};
 use tokio::time::sleep;
-use types::{Did, Job, JobKind};
+use types::{BackfillProgress, Did, Job, JobKind};
 
 use super::room_in_the_background_lane;
 

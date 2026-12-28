@@ -1,10 +1,10 @@
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use fjall::Keyspace;
-use types::{Did, Job, JobKey, LabelJob};
+use types::{BackfillProgress, Did, Job, JobKey, LabelJob};
 
 use crate::codec::{self, Stored};
-use crate::{BackfillProgress, Error, Store};
+use crate::{Error, Store};
 
 const JETSTREAM_POSITION: &str = "position:jetstream";
 pub(crate) const BACKFILL_POSITION: &str = "position:backfill";

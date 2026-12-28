@@ -2,13 +2,14 @@ use std::fs;
 use std::path::PathBuf;
 
 use types::{
-    Account, AppviewVerification, Change, ChangeKind, Datetime, Did, Enrichment, Facts, Handle,
-    Job, JobKey, JobKind, Label, LabelJob, LabelRecord, MiniDoc, Profile, ProfileChange,
-    SelfLabels, SigningKey, Status, Verification, VerificationChange, VerificationState,
+    Account, AppviewVerification, BackfillProgress, Change, ChangeKind, Datetime, Did, Enrichment,
+    EnrichmentRow, Facts, Handle, Job, JobKey, JobKind, Label, LabelJob, LabelRecord, MiniDoc,
+    Profile, ProfileChange, SelfLabels, SigningKey, Status, Verification, VerificationChange,
+    VerificationState,
 };
 
+use crate::Error;
 use crate::codec::{self, Stored};
-use crate::{BackfillProgress, EnrichmentRow, Error};
 
 const DIRECTORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/snapshots");
 const TIME: &str = "2024-01-01T00:00:00Z";

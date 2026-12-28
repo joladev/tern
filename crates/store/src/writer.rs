@@ -1,10 +1,10 @@
 use crate::{REPLICATION_LOG_POSITION, codec, replication};
 use types::{
-    Account, Change, ChangeKind, Did, Facts, Input, LabelRecord, ProfileChange, Status,
-    VerificationChange,
+    Account, Change, ChangeKind, Did, EnrichmentRow, Facts, Input, LabelRecord, ProfileChange,
+    Status, VerificationChange,
 };
 
-use crate::{EnrichmentRow, Error, Store};
+use crate::{Error, Store};
 
 impl Store {
     pub fn write(&self, input: Input) -> Result<(), Error> {

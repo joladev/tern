@@ -1,14 +1,15 @@
-mod versions;
 use std::{any::type_name, borrow::Cow};
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use types::{Account, Change, Did, Job, JobKind, LabelJob, LabelRecord};
+use types::{
+    Account, BackfillProgress, Change, Did, EnrichmentRow, Job, JobKind, LabelJob, LabelRecord,
+};
 
+use crate::Error;
 use crate::snapshots::Snapshotted;
-use crate::{BackfillProgress, EnrichmentRow, Error};
 
-use versions::{AccountV2, JobV1};
+use types::{AccountV2, JobV1};
 
 pub trait Stored: Snapshotted + Serialize + DeserializeOwned {
     const VERSION: u8 = 1;
@@ -109,9 +110,8 @@ fn unsupported<T>(version: u8) -> Error {
 mod tests {
     use serde::Deserialize;
 
-    use super::versions::{AccountV1, FactsV1, JobV1};
     use super::*;
-    use types::{JobKind, Profile, Status};
+    use types::{AccountV1, FactsV1, JobKind, JobV1, Profile, Status};
 
     #[derive(Debug, Deserialize, PartialEq, Serialize)]
     struct Before {

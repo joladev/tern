@@ -125,11 +125,24 @@ bonus = 650   if the first part of the handle equals the query
 
 Tern is also able to subscribe to labelers, defaulting to the Bluesky moderation labeler as it has the most complete records. More labelers can be configured. Adding a labeler is safe, tern will walk through the labeler's history and ingest every single label. Removing a labeler leaves the records in place, and since it's no longer subscribing to it, changes to labels will not be reflected. The labeler ingestion has its own job queue lane and labels are written directly into the store without triggering refresh. Backfilling all of Bluesky Moderation's labels took about 4h on [https://typeahead.cove.town](https://typeahead.cove.town).
 
+## Data storage
+
+Tern is designed to run light, and so rather than using something a bit more acessible like sqlite it uses fjall and the postcard encoding format. This means data can be stored in a disk layout that has minimal overhead. As an example, atproto signing keys are 35 bytes, normally represented as 49 base 58 encoded bytes in JSON data. In the Tern data store, thanks to postcard, it's stored as exactly 35 bytes.
+
+The store is arranged into six keyspaces: 
+
+* `accounts` is keyed by `DID` and stores the main account data, like handle, profile, PDS url, and much more.
+* `enrichment` is an extension on the account with data that changes more frequently, like followers and the `refreshed_at` timestamp. It's kept separate to reduce churn on the larger account rows, since every edit is a full row copy in fjall.
+* `labels` contain all the labels from the labelers the Tern instance is subscribing to, like Bluesky Moderation. The labels have `DID` or profile record reference subjects but exist standalone.
+* `meta` is just cursors and other metadata.
+* `queue` contains the persisted job queue, where Tern stores jobs before executing them. It exists to ensure that for example if we read an event off the jetstream, a restart right after won't lose the event.
+* `replication_log` is a FIFO log of all changes that have been applied in the last seven days (by default). It is only ever read sequentially, to support replication, and it has heavy optimizations to reduce the disk space required, such as compression enabled at level 0, the max block size configured, and bloom filters disabled.
+
 ## Data versioning
 
-Fjall and postcard don't come with any facilities for versioning or backwards compatibility, so all keyspaces use a custom versioning system inspired by [Tranquil PDS](https://tangled.org/tranquil.farm/tranquil-pds). This allows for structs to be updated without requiring rewriting the keyspace by automatically applying translations between versions. When changing a struct you must first create a version prefixed version of the struct in the `store/codec/versions.rs` file and implement the version upgrade (old to new) logic in `store/codec.rs`. There are version snapshot tests that verify that the translation logic works, and so if you forget to do those steps it should fail loudly in `just test`.
+Fjall and postcard don't come with any facilities for versioning or backwards compatibility, so all keyspaces use a custom versioning system inspired by [Tranquil PDS](https://tangled.org/tranquil.farm/tranquil-pds). This allows for structs to be updated without requiring rewriting the keyspace by automatically applying translations between versions. When changing a struct you create a new version of the struct, as well as any structs that depend on it, in the `store/codec/versions.rs` file and implement the version upgrade (old to new) logic in `store/codec.rs`. There are version snapshot tests that verify that the translation logic works, and so if you forget to do those steps it should fail loudly in `just test`.
 
-This has ended up being a less disciplined version of [Oxide RFD 619](https://rfd.shared.oxide.computer/rfd/0619), except for a data store instead of an API, and I should take it all the way at some point.
+This has ended up being an adjusted version of [Oxide RFD 619](https://rfd.shared.oxide.computer/rfd/0619), except mostly used for versioning the data stored rather than the API.
 
 ## Replication (experimental)
 

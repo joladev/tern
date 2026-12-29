@@ -56,7 +56,7 @@ impl RawLabel {
         let label = Label {
             src: Did::try_from(self.src).ok()?,
             uri: self.uri,
-            cid: self.cid,
+            cid: self.cid.map(|cid| cid.parse()).transpose().ok()?,
             val: self.val,
             cts: Datetime::try_from(self.cts).ok()?,
             exp: self.exp.map(Datetime::try_from).transpose().ok()?,
@@ -106,9 +106,9 @@ mod tests {
     fn parses_a_label_and_its_withdrawal() {
         let header = cbor!({ "op" => 1, "t" => "#labels" }).unwrap();
         let body = cbor!({ "seq" => 7, "labels" => [
-            { "ver" => 1, "src" => "did:plc:labeler", "uri" => "did:plc:alice",
+            { "ver" => 1, "src" => "did:plc:labeleraaaaaaaaaaaaaaaaa", "uri" => "did:plc:aliceaaaaaaaaaaaaaaaaaaa",
               "val" => "spam", "cts" => "2026-01-01T00:00:00.000Z" },
-            { "ver" => 1, "src" => "did:plc:labeler", "uri" => "did:plc:alice",
+            { "ver" => 1, "src" => "did:plc:labeleraaaaaaaaaaaaaaaaa", "uri" => "did:plc:aliceaaaaaaaaaaaaaaaaaaa",
               "val" => "spam", "neg" => true, "cts" => "2026-02-01T00:00:00.000Z" },
         ]})
         .unwrap();
@@ -122,7 +122,10 @@ mod tests {
         let withdrawn: Vec<_> = labels.records.iter().map(|r| r.withdrawn).collect();
         assert_eq!(withdrawn, [false, true]);
         assert_eq!(labels.records[0].label.val, "spam");
-        assert_eq!(labels.records[0].label.uri, "did:plc:alice");
+        assert_eq!(
+            labels.records[0].label.uri,
+            "did:plc:aliceaaaaaaaaaaaaaaaaaaa"
+        );
     }
 
     #[test]

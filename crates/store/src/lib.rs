@@ -33,6 +33,8 @@ pub enum Error {
     Database(#[from] fjall::Error),
     #[error("failed to encode or decode a stored value")]
     Codec(#[from] postcard::Error),
+    #[error("failed to convert version")]
+    Version(#[from] types::ParseError),
     #[error("found a malformed DID in the store")]
     BadDid(#[source] types::ParseError),
     #[error("found a malformed key in the queue")]
@@ -118,7 +120,7 @@ impl Store {
     }
 
     pub fn account(&self, did: &Did) -> Result<Option<Account>, Error> {
-        let Some(bytes) = self.accounts.get(did.as_str())? else {
+        let Some(bytes) = self.accounts.get(did.to_string())? else {
             return Ok(None);
         };
         Ok(Some(codec::decode(&bytes)?))
@@ -134,7 +136,7 @@ impl Store {
     }
 
     fn label_records(&self, did: &Did) -> Result<Vec<LabelRecord>, Error> {
-        let Some(bytes) = self.labels.get(did.as_str())? else {
+        let Some(bytes) = self.labels.get(did.to_string())? else {
             return Ok(Vec::new());
         };
         codec::decode(&bytes)
@@ -148,12 +150,12 @@ impl Store {
         let rows = self.rows_after(after, limit)?;
         let mut labels = self
             .labels
-            .range::<&str, _>(following(after))
+            .range::<String, _>(following(after))
             .map(|entry| entry.into_inner())
             .peekable();
         rows.into_iter()
             .map(|(did, account, row)| {
-                let labels = value_for(&mut labels, did.as_str().as_bytes())?
+                let labels = value_for(&mut labels, did.to_string().as_bytes())?
                     .map(|bytes| codec::decode(&bytes))
                     .transpose()?
                     .map(live)
@@ -186,7 +188,7 @@ impl Store {
     }
 
     pub fn has_account(&self, did: &Did) -> Result<bool, Error> {
-        Ok(self.accounts.contains_key(did.as_str())?)
+        Ok(self.accounts.contains_key(did.to_string())?)
     }
 
     pub fn persist(&self) -> Result<(), Error> {
@@ -200,10 +202,10 @@ impl Store {
     ) -> Result<Vec<(Did, Account, Option<EnrichmentRow>)>, Error> {
         let mut enrichment = self
             .enrichment
-            .range::<&str, _>(following(after))
+            .range::<String, _>(following(after))
             .map(|entry| entry.into_inner())
             .peekable();
-        let accounts = self.accounts.range::<&str, _>(following(after));
+        let accounts = self.accounts.range::<String, _>(following(after));
         let mut rows = Vec::with_capacity(limit);
         for entry in accounts.take(limit) {
             let (did, account) = entry.into_inner()?;
@@ -217,7 +219,7 @@ impl Store {
     }
 
     pub fn enrichment_row(&self, did: &Did) -> Result<Option<EnrichmentRow>, Error> {
-        let Some(bytes) = self.enrichment.get(did.as_str())? else {
+        let Some(bytes) = self.enrichment.get(did.to_string())? else {
             return Ok(None);
         };
         Ok(Some(codec::decode(&bytes)?))
@@ -244,8 +246,8 @@ fn value_for(
     Ok(found.transpose()?.map(|(_, value)| value))
 }
 
-fn following(did: Option<&Did>) -> (Bound<&str>, Bound<&str>) {
-    let start = did.map_or(Bound::Unbounded, |did| Bound::Excluded(did.as_str()));
+fn following(did: Option<&Did>) -> (Bound<String>, Bound<String>) {
+    let start = did.map_or(Bound::Unbounded, |did| Bound::Excluded(did.to_string()));
     (start, Bound::Unbounded)
 }
 
@@ -275,8 +277,12 @@ mod tests {
 
     use types::{Change, ChangeKind, Facts, Input, JobKey, Status};
 
+    fn did_str(name: &str) -> String {
+        format!("did:plc:{name:a<24}")
+    }
+
     fn did(name: &str) -> Did {
-        Did::try_from(format!("did:plc:{name}")).unwrap()
+        Did::try_from(did_str(name)).unwrap()
     }
 
     fn open() -> (tempfile::TempDir, Store) {
@@ -288,7 +294,7 @@ mod tests {
     fn label(val: &str) -> Label {
         Label {
             src: did("labeler"),
-            uri: "did:plc:alice".to_owned(),
+            uri: did_str("alice"),
             cid: None,
             val: val.to_owned(),
             cts: "2026-01-01T00:00:00Z".parse().unwrap(),

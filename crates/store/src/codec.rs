@@ -3,13 +3,15 @@ use std::{any::type_name, borrow::Cow};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use types::{
-    Account, BackfillProgress, Change, Did, EnrichmentRow, Job, JobKind, LabelJob, LabelRecord,
+    Account, AccountV3, AccountV4, BackfillProgress, Change, ChangeV1, ChangeV2, Did, DidV1, DidV2,
+    EnrichmentRow, Job, JobV3, LabelJob, LabelJobV1, LabelJobV2, LabelRecord, LabelRecordV1,
+    LabelRecordV2,
 };
 
 use crate::Error;
 use crate::snapshots::Snapshotted;
 
-use types::{AccountV2, JobV1};
+use types::{AccountV2, JobV1, JobV2};
 
 pub trait Stored: Snapshotted + Serialize + DeserializeOwned {
     const VERSION: u8 = 1;
@@ -19,30 +21,35 @@ pub trait Stored: Snapshotted + Serialize + DeserializeOwned {
     }
 }
 
-impl Stored for Vec<LabelRecord> {}
-impl Stored for Account {
-    const VERSION: u8 = 3;
+impl Stored for Vec<LabelRecord> {
+    const VERSION: u8 = 2;
 
     fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, Error> {
         match version {
+            1 => {
+                let old: Vec<LabelRecordV1> = postcard::from_bytes(row)?;
+                Ok(postcard::to_stdvec(
+                    &old.into_iter()
+                        .map(LabelRecordV2::try_from)
+                        .collect::<Result<Vec<_>, _>>()?,
+                )?)
+            }
+            _ => Err(unsupported::<Self>(version)),
+        }
+    }
+}
+impl Stored for Account {
+    const VERSION: u8 = 4;
+
+    fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, Error> {
+        match version {
+            3 => {
+                let old: AccountV3 = postcard::from_bytes(row)?;
+                Ok(postcard::to_stdvec(&AccountV4::try_from(old)?)?)
+            }
             2 => {
                 let old: AccountV2 = postcard::from_bytes(row)?;
-                let profile = if old.profile.avatar_cid.is_none()
-                    && old.profile.display_name.is_none()
-                    && old.profile.self_labels.is_none()
-                {
-                    None
-                } else {
-                    Some(old.profile)
-                };
-                Ok(postcard::to_stdvec(&Account {
-                    handle: old.handle,
-                    active: old.active,
-                    verification: old.verification,
-                    pds_url: old.pds_url,
-                    signing_key: old.signing_key,
-                    profile,
-                })?)
+                Ok(postcard::to_stdvec(&AccountV3::try_from(old)?)?)
             }
             1 => Ok(add_fields(row, 2)),
             _ => Err(unsupported::<Self>(version)),
@@ -50,32 +57,64 @@ impl Stored for Account {
     }
 }
 impl Stored for EnrichmentRow {}
-
 impl Stored for Job {
-    const VERSION: u8 = 2;
+    const VERSION: u8 = 3;
 
     fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, Error> {
         match version {
+            2 => {
+                let old: JobV2 = postcard::from_bytes(row)?;
+                Ok(postcard::to_stdvec(&JobV3::try_from(old)?)?)
+            }
             1 => {
                 let old: JobV1 = postcard::from_bytes(row)?;
-                let kind = if let Some(profile) = old.seen.profile {
-                    JobKind::ProfileUpdate(profile)
-                } else if let Some(status) = old.seen.status {
-                    JobKind::AccountUpdate(status)
-                } else {
-                    JobKind::Refresh
-                };
-                Ok(postcard::to_stdvec(&Job { did: old.did, kind })?)
+                Ok(postcard::to_stdvec(&JobV2::try_from(old)?)?)
             }
             _ => Err(unsupported::<Self>(version)),
         }
     }
 }
-impl Stored for LabelJob {}
+impl Stored for LabelJob {
+    const VERSION: u8 = 2;
+
+    fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, Error> {
+        match version {
+            1 => {
+                let old: LabelJobV1 = postcard::from_bytes(row)?;
+                Ok(postcard::to_stdvec(&LabelJobV2::try_from(old)?)?)
+            }
+            _ => Err(unsupported::<Self>(version)),
+        }
+    }
+}
 impl Stored for BackfillProgress {}
-impl Stored for Option<Did> {}
+impl Stored for Option<Did> {
+    const VERSION: u8 = 2;
+
+    fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, Error> {
+        match version {
+            1 => {
+                let old: Option<DidV1> = postcard::from_bytes(row)?;
+                Ok(postcard::to_stdvec(&old.map(DidV2::try_from).transpose()?)?)
+            }
+            _ => Err(unsupported::<Self>(version)),
+        }
+    }
+}
 impl Stored for u64 {}
-impl Stored for Change {}
+impl Stored for Change {
+    const VERSION: u8 = 2;
+
+    fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, Error> {
+        match version {
+            1 => {
+                let old: ChangeV1 = postcard::from_bytes(row)?;
+                Ok(postcard::to_stdvec(&ChangeV2::try_from(old)?)?)
+            }
+            _ => Err(unsupported::<Self>(version)),
+        }
+    }
+}
 
 pub fn encode<T: Stored>(value: &T) -> Result<Vec<u8>, Error> {
     Ok(postcard::to_extend(value, vec![T::VERSION])?)
@@ -111,7 +150,7 @@ mod tests {
     use serde::Deserialize;
 
     use super::*;
-    use types::{AccountV1, FactsV1, JobKind, JobV1, Profile, Status};
+    use types::{AccountV1, FactsV1, Job, JobKind, LabelV1, Profile, ProfileV1, Status};
 
     #[derive(Debug, Deserialize, PartialEq, Serialize)]
     struct Before {
@@ -194,7 +233,7 @@ mod tests {
         let handle = "alice.test".parse().ok();
         let old = AccountV1 {
             handle: handle.clone(),
-            profile: Profile::default(),
+            profile: ProfileV1::default(),
             active: true,
             verification: None,
         };
@@ -208,15 +247,15 @@ mod tests {
     }
 
     fn old_job(seen: FactsV1) -> Vec<u8> {
-        let did = "did:plc:alice".parse().unwrap();
+        let did = "did:plc:aliceaaaaaaaaaaaaaaaaaaa".parse().unwrap();
         [vec![1], postcard::to_stdvec(&JobV1 { did, seen }).unwrap()].concat()
     }
 
     #[test]
     fn old_job_with_profile_becomes_profile_update() {
-        let profile = Profile {
+        let profile = ProfileV1 {
             display_name: Some("Alice".to_owned()),
-            ..Profile::default()
+            ..ProfileV1::default()
         };
         let row = old_job(FactsV1 {
             profile: Some(profile.clone()),
@@ -224,7 +263,11 @@ mod tests {
         });
 
         let job = decode::<Job>(&row).unwrap();
-        assert_eq!(job.kind, JobKind::ProfileUpdate(profile));
+        let expected_profile = Profile {
+            display_name: Some("Alice".to_owned()),
+            ..Profile::default()
+        };
+        assert_eq!(job.kind, JobKind::ProfileUpdate(expected_profile));
     }
 
     #[test]
@@ -236,5 +279,29 @@ mod tests {
 
         let job = decode::<Job>(&row).unwrap();
         assert_eq!(job.kind, JobKind::AccountUpdate(Status::Inactive));
+    }
+
+    #[test]
+    fn old_labels_row_with_two_records_can_be_read() {
+        let record = |val: &str| LabelRecordV1 {
+            label: LabelV1 {
+                src: "did:plc:labeleraaaaaaaaaaaaaaaaa".parse().unwrap(),
+                uri: "did:plc:aliceaaaaaaaaaaaaaaaaaaa".to_owned(),
+                cid: None,
+                val: val.to_owned(),
+                cts: "2026-01-01T00:00:00Z".parse().unwrap(),
+                exp: None,
+            },
+            withdrawn: false,
+        };
+        let old = vec![record("spam"), record("porn")];
+        let row = [vec![1], postcard::to_stdvec(&old).unwrap()].concat();
+
+        let records = decode::<Vec<LabelRecord>>(&row).unwrap();
+        let vals: Vec<_> = records
+            .iter()
+            .map(|record| record.label.val.as_str())
+            .collect();
+        assert_eq!(vals, ["spam", "porn"]);
     }
 }

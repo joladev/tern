@@ -249,15 +249,21 @@ mod tests {
         (dir, store)
     }
 
+    fn did_str(name: &str) -> String {
+        format!("did:plc:{name:a<24}")
+    }
+
     fn job(name: &str) -> Job {
         Job {
-            did: Did::try_from(format!("did:plc:{name}")).unwrap(),
+            did: Did::try_from(did_str(name)).unwrap(),
             kind: JobKind::Refresh,
         }
     }
 
-    fn names(jobs: &[Queued]) -> Vec<&str> {
-        jobs.iter().map(|queued| queued.job.did.as_str()).collect()
+    fn names(jobs: &[Queued]) -> Vec<String> {
+        jobs.iter()
+            .map(|queued| queued.job.did.to_string())
+            .collect()
     }
 
     #[test]
@@ -270,8 +276,8 @@ mod tests {
         store.enqueue(Lane::Live, &[job("c")], None).unwrap();
 
         let jobs = store.next_jobs(2).unwrap();
-        assert_eq!(names(&jobs), ["did:plc:a", "did:plc:b"]);
-        assert_eq!(names(&store.next_jobs(2).unwrap()), ["did:plc:c"]);
+        assert_eq!(names(&jobs), [did_str("a"), did_str("b")]);
+        assert_eq!(names(&store.next_jobs(2).unwrap()), [did_str("c")]);
     }
 
     #[test]
@@ -284,7 +290,7 @@ mod tests {
         store.enqueue(Lane::Live, &[job("new")], None).unwrap();
 
         let jobs = store.next_jobs(10).unwrap();
-        assert_eq!(names(&jobs), ["did:plc:new", "did:plc:old"]);
+        assert_eq!(names(&jobs), [did_str("new"), did_str("old")]);
     }
 
     #[test]
@@ -306,7 +312,7 @@ mod tests {
             .unwrap();
         store.enqueue(Lane::Live, &[job("new")], None).unwrap();
 
-        assert_eq!(names(&store.next_jobs(10).unwrap()), ["did:plc:new"]);
+        assert_eq!(names(&store.next_jobs(10).unwrap()), [did_str("new")]);
         let fed = store.next_feed_jobs(10).unwrap();
         assert_eq!(fed[0].job, labels);
         assert_eq!(store.feed_depth(), 1);
@@ -362,7 +368,7 @@ mod tests {
         assert_eq!(store.jetstream_position().unwrap(), Some(7));
         assert_eq!(store.stale_position().unwrap(), Some(scanned));
         let jobs = store.next_jobs(10).unwrap();
-        assert_eq!(names(&jobs), ["did:plc:a", "did:plc:b"]);
+        assert_eq!(names(&jobs), [did_str("a"), did_str("b")]);
     }
 
     #[test]

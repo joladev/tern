@@ -109,8 +109,8 @@ mod tests {
 
     #[test]
     fn jobs_collapsed_correctly() {
-        let first_did: Did = "did:plc:a".parse().unwrap();
-        let second_did: Did = "did:plc:b".parse().unwrap();
+        let first_did: Did = "did:plc:aliceaaaaaaaaaaaaaaaaaaa".parse().unwrap();
+        let second_did: Did = "did:plc:aliceaaaaaaaaaaaaaaaaaab".parse().unwrap();
 
         let jobs = [
             &Job {

@@ -92,11 +92,11 @@ impl Store {
                 fetched_at,
             };
             let value = codec::encode(&row)?;
-            batch.insert(&self.enrichment, did.as_str(), value);
+            batch.insert(&self.enrichment, did.to_string(), value);
         }
         if stored.as_ref() != Some(&account) {
             let value = codec::encode(&account)?;
-            batch.insert(&self.accounts, did.as_str(), value);
+            batch.insert(&self.accounts, did.to_string(), value);
         }
         Ok(())
     }
@@ -123,7 +123,7 @@ impl Store {
         }
         if kept != stored {
             let value = codec::encode(&kept)?;
-            batch.insert(&self.labels, did.as_str(), value);
+            batch.insert(&self.labels, did.to_string(), value);
         }
         Ok(())
     }
@@ -142,8 +142,8 @@ impl Store {
             active: false,
             ..Account::default()
         };
-        batch.insert(&self.accounts, did.as_str(), codec::encode(&blank)?);
-        batch.remove(&self.enrichment, did.as_str());
+        batch.insert(&self.accounts, did.to_string(), codec::encode(&blank)?);
+        batch.remove(&self.enrichment, did.to_string());
         Ok(())
     }
 
@@ -154,9 +154,7 @@ impl Store {
 
 #[cfg(test)]
 mod tests {
-    use types::{
-        Account, Change, Did, Enrichment, Handle, JobKey, Label, LabelRecord, MiniDoc, SigningKey,
-    };
+    use types::{Account, Change, Did, Enrichment, Handle, JobKey, Label, LabelRecord, MiniDoc};
 
     use super::*;
 
@@ -166,12 +164,18 @@ mod tests {
         (dir, store)
     }
 
+    fn did_str(name: &str) -> String {
+        format!("did:plc:{name:a<24}")
+    }
+
     fn did(name: &str) -> Did {
-        Did::try_from(format!("did:plc:{name}")).unwrap()
+        Did::try_from(did_str(name)).unwrap()
     }
 
     fn mini_doc(handle: Option<Handle>) -> Facts {
-        let signing_key = SigningKey("some_string".to_owned());
+        let signing_key = "zQ3shpq1g134o7HGDb86CtQFxnHqzx5pZWknrVX2Waum3fF6j"
+            .parse()
+            .unwrap();
         let pds = "https://pds.cove.town".parse().unwrap();
         let doc = MiniDoc {
             handle,
@@ -198,7 +202,7 @@ mod tests {
     fn label(val: &str) -> Label {
         Label {
             src: did("labeler"),
-            uri: "did:plc:alice".to_owned(),
+            uri: did_str("alice"),
             cid: None,
             val: val.to_owned(),
             cts: "2026-01-01T00:00:00Z".parse().unwrap(),
@@ -353,7 +357,7 @@ mod tests {
         let (_dir, store) = open();
         let alice = did("alice");
         let version = |cid: &str| Label {
-            cid: Some(cid.to_owned()),
+            cid: cid.parse().ok(),
             ..label("porn")
         };
 

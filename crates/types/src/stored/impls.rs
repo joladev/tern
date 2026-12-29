@@ -10,26 +10,6 @@ const AT_SCHEME: &str = "at://";
 const PROFILE_PATH: &str = "/app.bsky.actor.profile/self";
 const EPOCH: &str = "1970-01-01T00:00:00.000Z";
 
-impl Did {
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl std::str::FromStr for Did {
-    type Err = ParseError;
-
-    fn from_str(text: &str) -> Result<Did, ParseError> {
-        Did::try_from(text.to_owned())
-    }
-}
-
-impl fmt::Display for Did {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
 impl Handle {
     pub fn as_str(&self) -> &str {
         &self.0
@@ -199,6 +179,7 @@ impl From<JobKind> for Facts {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     use crate::{AppviewVerification, Profile};
 
     #[test]
@@ -214,10 +195,12 @@ mod tests {
 
     #[test]
     fn self_labels_become_labels_issued_by_the_account() {
-        let did = "did:plc:alice".parse().unwrap();
+        let did = "did:plc:aliceaaaaaaaaaaaaaaaaaaa".parse().unwrap();
         let self_labels = SelfLabels {
             values: vec!["porn".to_owned()],
-            cid: Some("bafyrei".to_owned()),
+            cid: "bafkreibl3adms7yoacxruh6dgkh2oy5je2lshsg3r6we7e5pohnrq3losa"
+                .parse()
+                .ok(),
             created_at: None,
         };
 
@@ -227,7 +210,7 @@ mod tests {
         assert_eq!(labels[0].src, did);
         assert_eq!(
             labels[0].uri,
-            "at://did:plc:alice/app.bsky.actor.profile/self"
+            "at://did:plc:aliceaaaaaaaaaaaaaaaaaaa/app.bsky.actor.profile/self"
         );
         assert_eq!(labels[0].val, "porn");
         assert_eq!(labels[0].cts.as_str(), "1970-01-01T00:00:00.000Z");
@@ -235,7 +218,7 @@ mod tests {
 
     #[test]
     fn a_label_on_an_account_or_its_profile_is_about_that_account() {
-        let alice: Did = "did:plc:alice".parse().unwrap();
+        let alice: Did = "did:plc:aliceaaaaaaaaaaaaaaaaaaa".parse().unwrap();
         let label = |uri: &str| Label {
             src: alice.clone(),
             uri: uri.to_owned(),
@@ -245,9 +228,9 @@ mod tests {
             exp: None,
         };
 
-        let on_account = label("did:plc:alice");
-        let on_profile = label("at://did:plc:alice/app.bsky.actor.profile/self");
-        let on_post = label("at://did:plc:alice/app.bsky.feed.post/3k");
+        let on_account = label("did:plc:aliceaaaaaaaaaaaaaaaaaaa");
+        let on_profile = label("at://did:plc:aliceaaaaaaaaaaaaaaaaaaa/app.bsky.actor.profile/self");
+        let on_post = label("at://did:plc:aliceaaaaaaaaaaaaaaaaaaa/app.bsky.feed.post/3k");
 
         assert_eq!(on_account.account(), Some(alice.clone()));
         assert_eq!(on_profile.account(), Some(alice.clone()));

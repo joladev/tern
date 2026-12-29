@@ -57,7 +57,7 @@ mod tests {
         let store = Arc::new(Store::open(dir.path()).unwrap());
         let (batches, mut outbox) = mpsc::channel(1);
         let job = LabelJob {
-            did: "did:plc:a".parse().unwrap(),
+            did: "did:plc:aliceaaaaaaaaaaaaaaaaaaa".parse().unwrap(),
             records: Vec::new(),
         };
         let change_kind = ChangeKind::Labels(Vec::new());

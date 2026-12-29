@@ -6,7 +6,7 @@ mod writer;
 
 use std::path::Path;
 
-use types::{Datetime, Did, Handle, Label, VerificationState};
+use types::{AvatarCid, Datetime, Did, Handle, Label, VerificationState};
 
 pub use reader::Reader;
 pub use writer::Writer;
@@ -38,7 +38,7 @@ pub struct Actor {
     pub did: Did,
     pub handle: Handle,
     pub display_name: Option<String>,
-    pub avatar_cid: Option<String>,
+    pub avatar_cid: Option<AvatarCid>,
     pub labels: Vec<Label>,
     pub created_at: Option<Datetime>,
     pub verification: Option<VerificationState>,
@@ -60,7 +60,7 @@ mod tests {
 
     fn actor(name: &str, display_name: Option<&str>) -> Actor {
         Actor {
-            did: Did::try_from(format!("did:plc:{name}")).unwrap(),
+            did: Did::try_from(format!("did:plc:{name:a<24}")).unwrap(),
             handle: Handle::try_from(format!("{name}.bsky.social")).unwrap(),
             display_name: display_name.map(str::to_owned),
             avatar_cid: None,
@@ -214,12 +214,12 @@ mod tests {
         let (reader, mut writer) = open_index();
         let rain = actor_with_handle("rain", "sunshowers.io", Some("rain"));
         writer.upsert(&rain, 1000).unwrap();
-        writer.upsert(&actor("x1", Some("Sunshine")), 1100).unwrap();
+        writer.upsert(&actor("x2", Some("Sunshine")), 1100).unwrap();
         writer.commit().unwrap();
 
         assert_eq!(
             handles(&reader, "sunsh", 10),
-            ["sunshowers.io", "x1.bsky.social"]
+            ["sunshowers.io", "x2.bsky.social"]
         );
     }
 

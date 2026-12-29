@@ -204,7 +204,7 @@ mod tests {
     fn change() -> Change {
         Change {
             key: JobKey([0; 9]),
-            did: "did:plc:alice".parse().unwrap(),
+            did: "did:plc:aliceaaaaaaaaaaaaaaaaaaa".parse().unwrap(),
             kind: ChangeKind::Labels(Vec::new()),
         }
     }

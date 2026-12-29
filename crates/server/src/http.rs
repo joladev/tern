@@ -162,7 +162,7 @@ impl From<Label> for LabelView {
         LabelView {
             src: label.src,
             uri: label.uri,
-            cid: label.cid,
+            cid: label.cid.map(|cid| cid.to_string()),
             val: label.val,
             cts: label.cts,
             exp: label.exp,
@@ -210,7 +210,7 @@ impl From<Verification> for VerificationView {
         VerificationView {
             issuer: verification.issuer,
             issuer_display_name: verification.issuer_display_name,
-            issuer_handle: verification.issuer_handle,
+            issuer_handle: verification.issuer_handle.map(|handle| handle.to_string()),
             uri: verification.uri,
             is_valid: verification.is_valid,
             created_at: verification.created_at,
@@ -556,14 +556,16 @@ mod tests {
     }
 
     fn did(name: &str) -> Did {
-        Did::try_from(format!("did:plc:{name}")).unwrap()
+        Did::try_from(format!("did:plc:{name:a<24}")).unwrap()
     }
 
     fn account(name: &str) -> Account {
         Account {
             handle: Handle::try_from(format!("{name}.test")).ok(),
             pds_url: "https://pds.test".parse().ok(),
-            signing_key: Some(SigningKey("key".to_owned())),
+            signing_key: "zQ3shpq1g134o7HGDb86CtQFxnHqzx5pZWknrVX2Waum3fF6j"
+                .parse()
+                .ok(),
             ..Account::default()
         }
     }
@@ -591,8 +593,8 @@ mod tests {
 
     fn label(exp: Option<&str>) -> Label {
         Label {
-            src: "did:plc:labeler".parse().unwrap(),
-            uri: "did:plc:alice".to_owned(),
+            src: "did:plc:labeleraaaaaaaaaaaaaaaaa".parse().unwrap(),
+            uri: "did:plc:aliceaaaaaaaaaaaaaaaaaaa".to_owned(),
             cid: None,
             val: "spam".to_owned(),
             cts: "2026-01-01T00:00:00Z".parse().unwrap(),
@@ -609,7 +611,7 @@ mod tests {
     #[test]
     fn expired_labels_are_not_shown() {
         let actor = Actor {
-            did: "did:plc:alice".parse().unwrap(),
+            did: "did:plc:aliceaaaaaaaaaaaaaaaaaaa".parse().unwrap(),
             handle: "alice.test".parse().unwrap(),
             display_name: None,
             avatar_cid: None,
@@ -701,7 +703,9 @@ mod tests {
 
     #[tokio::test]
     async fn reading_query_params_identity() {
-        let uri = "/?identifier=did:plc:alice".parse::<Uri>().unwrap();
+        let uri = "/?identifier=did:plc:aliceaaaaaaaaaaaaaaaaaaa"
+            .parse::<Uri>()
+            .unwrap();
         let query = Query::<ResolveMiniDocParams>::try_from_uri(&uri).unwrap();
         assert!(matches!(query.identifier, Identity::Did(_)));
 

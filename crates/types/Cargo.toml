@@ -9,6 +9,8 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+base32.workspace = true
+bs58.workspace = true
 jiff.workspace = true
 regex.workspace = true
 serde.workspace = true

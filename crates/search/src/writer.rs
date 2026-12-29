@@ -149,19 +149,19 @@ impl Writer {
     }
 
     fn did_term(&self, did: &Did) -> Term {
-        Term::from_field_text(self.fields.did, did.as_str())
+        Term::from_field_text(self.fields.did, &did.to_string())
     }
 
     fn document(&self, actor: &Actor, score: u64) -> TantivyDocument {
         let fields = self.fields;
         let mut document = TantivyDocument::new();
-        document.add_text(fields.did, actor.did.as_str());
+        document.add_text(fields.did, actor.did.to_string());
         document.add_text(fields.handle, actor.handle.as_str());
         if let Some(name) = &actor.display_name {
             document.add_text(fields.display_name, name);
         }
         if let Some(cid) = &actor.avatar_cid {
-            document.add_text(fields.avatar_cid, cid);
+            document.add_text(fields.avatar_cid, cid.to_string());
         }
         if !actor.labels.is_empty() {
             let labels = serde_json::to_string(&actor.labels).expect("labels always serialize");
@@ -381,7 +381,7 @@ mod tests {
 
     fn actor(labels: Vec<Label>) -> Actor {
         Actor {
-            did: "did:plc:alice".parse().unwrap(),
+            did: "did:plc:aliceaaaaaaaaaaaaaaaaaaa".parse().unwrap(),
             handle: "alice.test".parse().unwrap(),
             display_name: None,
             avatar_cid: None,
@@ -424,8 +424,8 @@ mod tests {
         assert_eq!(reader.search("alice", 10).unwrap().len(), 1);
 
         let label = Label {
-            src: "did:plc:labeler".parse().unwrap(),
-            uri: "did:plc:alice".to_owned(),
+            src: "did:plc:labeleraaaaaaaaaaaaaaaaa".parse().unwrap(),
+            uri: "did:plc:aliceaaaaaaaaaaaaaaaaaaa".to_owned(),
             cid: None,
             val: "spam".to_owned(),
             cts: "2026-01-01T00:00:00Z".parse().unwrap(),

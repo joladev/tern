@@ -12,6 +12,8 @@ license = "Apache-2.0"
 anyhow = "1"
 arc-swap = "1"
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
+base32 = {version = "0.5" }
+bs58 = { version = "0.5" }
 ciborium = "0.2"
 clap = { version = "4", default-features = false, features = ["std", "help", "usage", "error-context", "derive", "env"] }
 fjall = "3"

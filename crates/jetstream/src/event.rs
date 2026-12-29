@@ -144,7 +144,7 @@ mod tests {
     use super::*;
 
     fn did() -> Did {
-        "did:plc:alice".parse().unwrap()
+        "did:plc:aliceaaaaaaaaaaaaaaaaaaa".parse().unwrap()
     }
 
     fn event(seq: u64, did: Did, time: &str, kind: EventKind) -> Frame {
@@ -156,11 +156,11 @@ mod tests {
         let frame = Frame::parse(
             r#"{"$type":"message","payload":{
                 "$type":"network.bsky.jetstream.subscribeEvents#commit",
-                "cid":"bafyrei","collection":"app.bsky.actor.profile",
-                "did":"did:plc:alice","operation":"update",
+                "cid":"bafkreibl3adms7yoacxruh6dgkh2oy5je2lshsg3r6we7e5pohnrq3losa","collection":"app.bsky.actor.profile",
+                "did":"did:plc:aliceaaaaaaaaaaaaaaaaaaa","operation":"update",
                 "record":{"$type":"app.bsky.actor.profile",
                     "avatar":{"$type":"blob","mimeType":"image/jpeg",
-                        "ref":{"$link":"bafkrei"},"size":1},
+                        "ref":{"$link":"bafkreibl3adms7yoacxruh6dgkh2oy5je2lshsg3r6we7e5pohnrq3losa"},"size":1},
                     "createdAt":"2024-11-16T16:08:49.713Z",
                     "displayName":"Alice",
                     "labels":{"$type":"com.atproto.label.defs#selfLabels",
@@ -173,12 +173,16 @@ mod tests {
         let created_at = "2024-11-16T16:08:49.713Z".to_owned();
         let self_labels = SelfLabels {
             values: vec!["porn".to_owned()],
-            cid: Some("bafyrei".to_owned()),
+            cid: "bafkreibl3adms7yoacxruh6dgkh2oy5je2lshsg3r6we7e5pohnrq3losa"
+                .parse()
+                .ok(),
             created_at: Datetime::try_from(created_at).ok(),
         };
         let profile = Profile {
             display_name: Some("Alice".to_owned()),
-            avatar_cid: Some("bafkrei".to_owned()),
+            avatar_cid: "bafkreibl3adms7yoacxruh6dgkh2oy5je2lshsg3r6we7e5pohnrq3losa"
+                .parse()
+                .ok(),
             self_labels: Some(self_labels),
         };
         let kind = EventKind::Profile(ProfileChange::Found(profile));
@@ -190,15 +194,17 @@ mod tests {
         let frame = Frame::parse(
             r#"{"$type":"message","payload":{
                 "$type":"network.bsky.jetstream.subscribeEvents#commit",
-                "collection":"app.bsky.actor.profile","did":"did:plc:alice",
+                "collection":"app.bsky.actor.profile","did":"did:plc:aliceaaaaaaaaaaaaaaaaaaa",
                 "operation":"update","rev":"3mzb","rkey":"self","seq":7,
                 "time":"t","record":{"avatar":{
-                    "cid":"bafkreilegacy","mimeType":"image/jpeg"}}}}"#,
+                    "cid":"bafkreibl3adms7yoacxruh6dgkh2oy5je2lshsg3r6we7e5pohnrq3losa","mimeType":"image/jpeg"}}}}"#,
         )
         .unwrap();
 
         let profile = Profile {
-            avatar_cid: Some("bafkreilegacy".to_owned()),
+            avatar_cid: "bafkreibl3adms7yoacxruh6dgkh2oy5je2lshsg3r6we7e5pohnrq3losa"
+                .parse()
+                .ok(),
             ..Profile::default()
         };
         let kind = EventKind::Profile(ProfileChange::Found(profile));
@@ -211,7 +217,7 @@ mod tests {
             r#"{"$type":"message","payload":{
                 "$type":"network.bsky.jetstream.subscribeEvents#commit",
                 "collection":"app.bsky.actor.profile",
-                "did":"did:plc:alice","operation":"delete",
+                "did":"did:plc:aliceaaaaaaaaaaaaaaaaaaa","operation":"delete",
                 "rev":"3mzb","rkey":"self","seq":8,"time":"t"}}"#,
         )
         .unwrap();
@@ -225,7 +231,7 @@ mod tests {
         let frame = Frame::parse(
             r#"{"$type":"message","payload":{
                 "$type":"network.bsky.jetstream.subscribeEvents#identity",
-                "did":"did:plc:alice","seq":9,"time":"t",
+                "did":"did:plc:aliceaaaaaaaaaaaaaaaaaaa","seq":9,"time":"t",
                 "identity":{"did":"did:plc:alice","seq":1,"time":"t"}}}"#,
         )
         .unwrap();
@@ -240,7 +246,7 @@ mod tests {
             let text = format!(
                 r#"{{"$type":"message","payload":{{
                 "$type":"network.bsky.jetstream.subscribeEvents#account",
-                "did":"did:plc:alice","seq":10,"time":"t",
+                "did":"did:plc:aliceaaaaaaaaaaaaaaaaaaa","seq":10,"time":"t",
                 "account":{{"active":false,"status":"{status}"}}}}}}"#,
             );
             match Frame::parse(&text).unwrap() {
@@ -258,7 +264,7 @@ mod tests {
         let frame = Frame::parse(
             r#"{"$type":"message","payload":{
                 "$type":"network.bsky.jetstream.subscribeEvents#identity",
-                "did":"did:plc:alice","seq":9,
+                "did":"did:plc:aliceaaaaaaaaaaaaaaaaaaa","seq":9,
                 "time":"2026-11-01T21:23:20.065112Z"}}"#,
         )
         .unwrap();

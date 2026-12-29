@@ -117,7 +117,7 @@ mod tests {
     }
 
     fn did(name: &str) -> Did {
-        Did::try_from(format!("did:plc:{name}")).unwrap()
+        Did::try_from(format!("did:plc:{name:a<24}")).unwrap()
     }
 
     #[tokio::test]

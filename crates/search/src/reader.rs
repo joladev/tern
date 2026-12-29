@@ -225,12 +225,16 @@ impl Reader {
             .map(|created_at| created_at.parse())
             .transpose()
             .map_err(|_| Error::BadDocument("created_at"))?;
+        let avatar_cid = text(self.fields.avatar_cid)
+            .map(|cid| cid.parse())
+            .transpose()
+            .map_err(|_| Error::BadDocument("avatar_cid"))?;
 
         Ok(Actor {
             did,
             handle,
             display_name: text(self.fields.display_name).map(str::to_owned),
-            avatar_cid: text(self.fields.avatar_cid).map(str::to_owned),
+            avatar_cid,
             labels,
             created_at,
             verification,

@@ -215,7 +215,7 @@ mod tests {
     use store::Lane;
     use types::{
         AppviewVerification, Change, ChangeKind, Datetime, Facts, Fetched, Handle, Job, JobKind,
-        LabelJob, LabelRecord, MiniDoc, Profile, ProfileChange, SelfLabels, SigningKey, Status,
+        LabelJob, LabelRecord, MiniDoc, Profile, ProfileChange, SelfLabels, Status,
         VerificationChange, VerificationState,
     };
 
@@ -244,12 +244,14 @@ mod tests {
     }
 
     fn did(name: &str) -> Did {
-        Did::try_from(format!("did:plc:{name}")).unwrap()
+        Did::try_from(format!("did:plc:{name:a<24}")).unwrap()
     }
 
     fn mini_doc(name: &str) -> Facts {
         let handle = Handle::try_from(format!("{name}.test")).ok();
-        let signing_key = SigningKey("some_string".to_owned());
+        let signing_key = "zQ3shpq1g134o7HGDb86CtQFxnHqzx5pZWknrVX2Waum3fF6j"
+            .parse()
+            .unwrap();
         let pds = "https://pds.cove.town".parse().unwrap();
         let doc = MiniDoc {
             handle,
@@ -288,7 +290,9 @@ mod tests {
 
     fn no_handle() -> Facts {
         let handle = None;
-        let signing_key = SigningKey("some_string".to_owned());
+        let signing_key = "zQ3shpq1g134o7HGDb86CtQFxnHqzx5pZWknrVX2Waum3fF6j"
+            .parse()
+            .unwrap();
         let pds = "https://pds.cove.town".parse().unwrap();
         let doc = MiniDoc {
             handle,
@@ -589,22 +593,22 @@ mod tests {
             },
         };
         fixture.store.write(Input::Primary(stale)).unwrap();
-        let anna = Actor {
-            did: did("anna"),
-            handle: "anna.test".parse().unwrap(),
+        let anne = Actor {
+            did: did("anne"),
+            handle: "anne.test".parse().unwrap(),
             display_name: None,
             avatar_cid: None,
             labels: Vec::new(),
             created_at: None,
             verification: None,
         };
-        fixture.applier.index.upsert(&anna, 50).unwrap();
+        fixture.applier.index.upsert(&anne, 50).unwrap();
         fixture.applier.index.commit().unwrap();
-        assert_eq!(fixture.found("an"), ["anna.test", "ann.test"]);
+        assert_eq!(fixture.found("an"), ["anne.test", "ann.test"]);
 
         fixture.update("ann", aged);
 
-        assert_eq!(fixture.found("an"), ["ann.test", "anna.test"]);
+        assert_eq!(fixture.found("an"), ["ann.test", "anne.test"]);
     }
 
     #[test]

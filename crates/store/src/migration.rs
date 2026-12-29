@@ -119,12 +119,18 @@ fn versioned_position(key: &[u8], row: &[u8]) -> Result<Vec<u8>, Error> {
 
 #[cfg(test)]
 mod tests {
-    use types::{AppviewVerification, Enrichment, Facts, Handle, JobKind, Profile};
+    use types::{
+        AppviewVerification, DidV1, Enrichment, FactsV1, Handle, JobKind, LabelJobV1, Profile,
+    };
 
     use super::*;
 
+    fn did_str(name: &str) -> String {
+        format!("did:plc:{name:a<24}")
+    }
+
     fn did(name: &str) -> Did {
-        Did::try_from(format!("did:plc:{name}")).unwrap()
+        Did::try_from(did_str(name)).unwrap()
     }
 
     fn account(handle: &str) -> Account {
@@ -159,6 +165,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = format_6(&dir);
         let alice = did("alice");
+        let old_alice: DidV1 = did_str("alice").parse().unwrap();
         let enrichment = EnrichmentRow {
             enrichment: Enrichment {
                 followers: 5,
@@ -174,26 +181,42 @@ mod tests {
             did: alice.clone(),
             records: Vec::new(),
         };
+        let old_label_job = LabelJobV1 {
+            did: old_alice.clone(),
+            records: Vec::new(),
+        };
         let rows = [
-            (&store.accounts, "did:plc:alice", old_account("alice.test")),
-            (&store.enrichment, "did:plc:alice", unversioned(&enrichment)),
+            (&store.accounts, did_str("alice"), old_account("alice.test")),
+            (
+                &store.enrichment,
+                did_str("alice"),
+                unversioned(&enrichment),
+            ),
             (
                 &store.labels,
-                "did:plc:alice",
+                did_str("alice"),
                 unversioned(&Vec::<LabelRecord>::new()),
             ),
-            (&store.meta, "position:jetstream", unversioned(&7_u64)),
-            (&store.meta, STALE_POSITION, unversioned(&Some(&alice))),
+            (
+                &store.meta,
+                "position:jetstream".to_owned(),
+                unversioned(&7_u64),
+            ),
+            (
+                &store.meta,
+                STALE_POSITION.to_owned(),
+                unversioned(&Some(&old_alice)),
+            ),
         ];
         for (keyspace, key, row) in rows {
             keyspace.insert(key, row).unwrap();
         }
-        let old_job = unversioned(&(&alice, Facts::default()));
+        let old_job = unversioned(&(&old_alice, FactsV1::default()));
         store.queue.insert([0; 9], old_job).unwrap();
         let feed_key = [2, 0, 0, 0, 0, 0, 0, 0, 1];
         store
             .queue
-            .insert(feed_key, unversioned(&label_job))
+            .insert(feed_key, unversioned(&old_label_job))
             .unwrap();
         store.persist().unwrap();
         drop(store);
@@ -215,13 +238,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = format_6(&dir);
         let upgraded = codec::encode(&account("alice.test")).unwrap();
-        store.accounts.insert("did:plc:alice", upgraded).unwrap();
+        store.accounts.insert(did_str("alice"), upgraded).unwrap();
         store
             .meta
-            .insert("upgrade:accounts", "did:plc:alice")
+            .insert("upgrade:accounts", did_str("alice"))
             .unwrap();
         let old_bob = old_account("bob.test");
-        store.accounts.insert("did:plc:bob", old_bob).unwrap();
+        store.accounts.insert(did_str("bob"), old_bob).unwrap();
         store.persist().unwrap();
         drop(store);
 

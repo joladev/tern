@@ -77,8 +77,9 @@ impl Client {
         did: &Did,
         force_resolve: bool,
     ) -> Result<Option<MiniDoc>, Error> {
+        let identifier = did.to_string();
         let query = [
-            ("identifier", did.as_str()),
+            ("identifier", identifier.as_str()),
             ("force_resolve", &force_resolve.to_string()),
         ];
 
@@ -105,7 +106,7 @@ impl Client {
             .http
             .get(format!("{}{GET_RECORD_PATH}", self.base_url))
             .query(&[
-                ("repo", did.as_str()),
+                ("repo", did.to_string().as_str()),
                 ("collection", PROFILE_COLLECTION),
                 ("rkey", PROFILE_RKEY),
             ])
@@ -148,19 +149,21 @@ mod tests {
     #[test]
     fn reads_the_profile_from_a_record() {
         let body = r#"{
-            "uri": "at://did:plc:x/app.bsky.actor.profile/self",
-            "cid": "bafyrei",
+            "uri": "at://did:plc:aliceaaaaaaaaaaaaaaaaaaa/app.bsky.actor.profile/self",
+            "cid": "bafkreibl3adms7yoacxruh6dgkh2oy5je2lshsg3r6we7e5pohnrq3losa",
             "value": {
                 "$type": "app.bsky.actor.profile",
                 "displayName": "Alice",
-                "avatar": {"$type": "blob", "ref": {"$link": "bafkrei"}, "size": 1}
+                "avatar": {"$type": "blob", "ref": {"$link": "bafkreibl3adms7yoacxruh6dgkh2oy5je2lshsg3r6we7e5pohnrq3losa"}, "size": 1}
             }
         }"#;
         let record: Record = serde_json::from_str(body).unwrap();
 
         let profile = Profile {
             display_name: Some("Alice".to_owned()),
-            avatar_cid: Some("bafkrei".to_owned()),
+            avatar_cid: "bafkreibl3adms7yoacxruh6dgkh2oy5je2lshsg3r6we7e5pohnrq3losa"
+                .parse()
+                .ok(),
             self_labels: None,
         };
         assert_eq!(Profile::from_record(record.value, record.cid), profile);

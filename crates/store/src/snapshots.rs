@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use types::{
     Account, AppviewVerification, BackfillProgress, Change, ChangeKind, Datetime, Did, Enrichment,
     EnrichmentRow, Facts, Handle, Job, JobKey, JobKind, Label, LabelJob, LabelRecord, MiniDoc,
-    Profile, ProfileChange, SelfLabels, SigningKey, Status, Verification, VerificationChange,
+    Profile, ProfileChange, SelfLabels, Status, Verification, VerificationChange,
     VerificationState,
 };
 
@@ -43,7 +43,7 @@ snapshotted! {
     Job => "job", job();
     LabelJob => "label_job", label_job();
     BackfillProgress => "backfill_progress", backfill_progress();
-    Option<Did> => "stale_position", Some(did("did:plc:alice"));
+    Option<Did> => "stale_position", Some(did("did:plc:aliceaaaaaaaaaaaaaaaaaaa"));
     u64 => "cursor", 300;
     Change => "change", change();
 }
@@ -103,12 +103,16 @@ fn did(text: &str) -> Did {
 fn profile() -> Profile {
     let self_labels = SelfLabels {
         values: vec!["porn".to_owned()],
-        cid: Some("bafyrei".to_owned()),
+        cid: "bafkreibl3adms7yoacxruh6dgkh2oy5je2lshsg3r6we7e5pohnrq3losa"
+            .parse()
+            .ok(),
         created_at: Some(time()),
     };
     Profile {
         display_name: Some("Alice".to_owned()),
-        avatar_cid: Some("bafkrei".to_owned()),
+        avatar_cid: "bafkreibl3adms7yoacxruh6dgkh2oy5je2lshsg3r6we7e5pohnrq3losa"
+            .parse()
+            .ok(),
         self_labels: Some(self_labels),
     }
 }
@@ -119,10 +123,10 @@ fn account() -> Account {
         .parse()
         .expect("the sample PDS URL is valid");
     let verification = Verification {
-        issuer: did("did:plc:issuer"),
+        issuer: did("did:plc:issueraaaaaaaaaaaaaaaaaa"),
         issuer_display_name: Some("Issuer".to_owned()),
-        issuer_handle: Some("issuer.test".to_owned()),
-        uri: "at://did:plc:issuer/app.bsky.graph.verification/1".to_owned(),
+        issuer_handle: "issuer.test".parse().ok(),
+        uri: "at://did:plc:issueraaaaaaaaaaaaaaaaaa/app.bsky.graph.verification/1".to_owned(),
         is_valid: true,
         created_at: time(),
     };
@@ -141,15 +145,19 @@ fn account() -> Account {
             state,
         }),
         pds_url: Some(pds_url),
-        signing_key: Some(SigningKey("zKey".to_owned())),
+        signing_key: "zQ3shpq1g134o7HGDb86CtQFxnHqzx5pZWknrVX2Waum3fF6j"
+            .parse()
+            .ok(),
     }
 }
 
 fn records() -> Vec<LabelRecord> {
     let label = Label {
-        src: did("did:plc:labeler"),
-        uri: "did:plc:alice".to_owned(),
-        cid: Some("bafyrei".to_owned()),
+        src: did("did:plc:labeleraaaaaaaaaaaaaaaaa"),
+        uri: "did:plc:aliceaaaaaaaaaaaaaaaaaaa".to_owned(),
+        cid: "bafkreibl3adms7yoacxruh6dgkh2oy5je2lshsg3r6we7e5pohnrq3losa"
+            .parse()
+            .ok(),
         val: "spam".to_owned(),
         cts: time(),
         exp: Some(time()),
@@ -172,14 +180,14 @@ fn enrichment() -> EnrichmentRow {
 
 fn job() -> Job {
     Job {
-        did: did("did:plc:alice"),
+        did: did("did:plc:aliceaaaaaaaaaaaaaaaaaaa"),
         kind: JobKind::ProfileUpdate(profile()),
     }
 }
 
 fn label_job() -> LabelJob {
     LabelJob {
-        did: did("did:plc:alice"),
+        did: did("did:plc:aliceaaaaaaaaaaaaaaaaaaa"),
         records: records(),
     }
 }
@@ -209,7 +217,7 @@ fn change() -> Change {
     };
     Change {
         key: JobKey([0, 0, 0, 0, 0, 0, 0, 0, 7]),
-        did: did("did:plc:alice"),
+        did: did("did:plc:aliceaaaaaaaaaaaaaaaaaaa"),
         kind: ChangeKind::Facts {
             facts: Box::new(facts),
             fetched_at: 10,

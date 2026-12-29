@@ -59,7 +59,7 @@ impl Client {
     }
 
     pub async fn repo_status(&self, did: &Did) -> Result<Option<Status>, Error> {
-        let query = vec![("did", did.as_str())];
+        let query = vec![("did", did.to_string())];
         let response = self
             .http
             .get(format!("{}{REPO_STATUS_PATH}", self.base_url))

@@ -219,7 +219,7 @@ impl Connection {
 }
 
 fn document_url(plc_url: &str, labeler: &Did) -> String {
-    match labeler.as_str().strip_prefix(WEB_DID_PREFIX) {
+    match labeler.to_string().strip_prefix(WEB_DID_PREFIX) {
         Some(host) => format!("https://{}/.well-known/did.json", host.replace("%3A", ":")),
         None => format!("{plc_url}/{labeler}"),
     }
@@ -299,7 +299,7 @@ mod tests {
         subscribe(
             HttpClient::new(),
             plc_url,
-            did("did:plc:labeler"),
+            did("did:plc:labeleraaaaaaaaaaaaaaaaa"),
             cursor,
             1,
         )
@@ -352,7 +352,7 @@ mod tests {
     #[test]
     fn the_labeler_service_is_found_in_a_did_document() {
         let document: DidDocument = serde_json::from_str(
-            r##"{"id":"did:plc:labeler","service":[
+            r##"{"id":"did:plc:labeleraaaaaaaaaaaaaaaaa","service":[
                 {"id":"#atproto_pds","type":"AtprotoPersonalDataServer",
                     "serviceEndpoint":"https://pds.test"},
                 {"id":"#atproto_labeler","type":"AtprotoLabeler",
@@ -365,8 +365,8 @@ mod tests {
 
     #[test]
     fn a_web_did_has_its_document_on_its_own_host() {
-        let plc = document_url("https://plc.test", &did("did:plc:labeler"));
-        assert_eq!(plc, "https://plc.test/did:plc:labeler");
+        let plc = document_url("https://plc.test", &did("did:plc:labeleraaaaaaaaaaaaaaaaa"));
+        assert_eq!(plc, "https://plc.test/did:plc:labeleraaaaaaaaaaaaaaaaa");
         let web = document_url("https://plc.test", &did("did:web:labeler.test"));
         assert_eq!(web, "https://labeler.test/.well-known/did.json");
     }

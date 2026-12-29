@@ -3,7 +3,7 @@ use std::time::Duration;
 use reqwest::{Client as HttpClient, StatusCode};
 use serde::Deserialize;
 use types::{
-    AppviewVerification, Datetime, Did, Enrichment, Handle, Profile, Verification,
+    AppviewVerification, AvatarCid, Datetime, Did, Enrichment, Handle, Profile, Verification,
     VerificationState,
 };
 
@@ -93,7 +93,9 @@ impl RawVerification {
         Some(Verification {
             issuer: Did::try_from(self.issuer).ok()?,
             issuer_display_name: self.issuer_display_name,
-            issuer_handle: self.issuer_handle,
+            issuer_handle: self
+                .issuer_handle
+                .and_then(|handle| Handle::try_from(handle).ok()),
             uri: self.uri,
             is_valid: self.is_valid,
             created_at: Datetime::try_from(self.created_at).ok()?,
@@ -134,10 +136,10 @@ fn count(value: i64) -> u64 {
     u64::try_from(value).unwrap_or(0)
 }
 
-fn avatar_cid(url: &str) -> Option<String> {
+fn avatar_cid(url: &str) -> Option<AvatarCid> {
     let name = url.rsplit('/').next()?;
     let cid = name.split('@').next()?;
-    (!cid.is_empty()).then(|| cid.to_owned())
+    cid.parse().ok()
 }
 
 impl Client {
@@ -152,7 +154,7 @@ impl Client {
     }
 
     pub async fn profiles(&self, dids: &[Did]) -> Result<Vec<ProfileView>, Error> {
-        let actors: Vec<_> = dids.iter().map(|did| ("actors", did.as_str())).collect();
+        let actors: Vec<_> = dids.iter().map(|did| ("actors", did.to_string())).collect();
 
         let response = self
             .http
@@ -179,7 +181,7 @@ mod tests {
     #[test]
     fn verification_includes_handle_and_display_name_from_profile() {
         let profile = r#"{
-            "did": "did:plc:x",
+            "did": "did:plc:aliceaaaaaaaaaaaaaaaaaaa",
             "handle": "x.test",
             "displayName": "X",
             "verification": {
@@ -201,7 +203,7 @@ mod tests {
         let verification = Verification {
             issuer: "did:plc:z72i7hdynmk6r22z27h6tvur".parse().unwrap(),
             issuer_display_name: None,
-            issuer_handle: Some("bsky.app".to_owned()),
+            issuer_handle: "bsky.app".parse().ok(),
             uri: "at://did:plc:z72i7hdynmk6r22z27h6tvur/app.bsky.graph.verification/3l".to_owned(),
             is_valid: true,
             created_at: "2025-07-20T22:36:31.691Z".parse().unwrap(),
@@ -220,9 +222,19 @@ mod tests {
 
     #[test]
     fn reads_the_cid_from_an_avatar_url() {
-        let url = "https://cdn.bsky.app/img/avatar/plain/did:plc:x/bafkrei@jpeg";
-        assert_eq!(avatar_cid(url).as_deref(), Some("bafkrei"));
-        let plain = "https://cdn.bsky.app/img/avatar/plain/did:plc:x/bafkrei";
-        assert_eq!(avatar_cid(plain).as_deref(), Some("bafkrei"));
+        let url = "https://cdn.bsky.app/img/avatar/plain/did:plc:aliceaaaaaaaaaaaaaaaaaaa/bafkreibl3adms7yoacxruh6dgkh2oy5je2lshsg3r6we7e5pohnrq3losa@jpeg";
+        assert_eq!(
+            avatar_cid(url),
+            "bafkreibl3adms7yoacxruh6dgkh2oy5je2lshsg3r6we7e5pohnrq3losa"
+                .parse()
+                .ok()
+        );
+        let plain = "https://cdn.bsky.app/img/avatar/plain/did:plc:aliceaaaaaaaaaaaaaaaaaaa/bafkreibl3adms7yoacxruh6dgkh2oy5je2lshsg3r6we7e5pohnrq3losa";
+        assert_eq!(
+            avatar_cid(plain),
+            "bafkreibl3adms7yoacxruh6dgkh2oy5je2lshsg3r6we7e5pohnrq3losa"
+                .parse()
+                .ok()
+        );
     }
 }

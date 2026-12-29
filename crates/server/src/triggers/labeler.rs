@@ -75,7 +75,7 @@ mod tests {
     use super::*;
 
     fn did(name: &str) -> Did {
-        Did::try_from(format!("did:plc:{name}")).unwrap()
+        Did::try_from(format!("did:plc:{name:a<24}")).unwrap()
     }
 
     fn record(src: &str, uri: &str) -> LabelRecord {
@@ -94,10 +94,16 @@ mod tests {
 
     #[test]
     fn labels_on_accounts_and_profiles_become_one_job_per_account() {
-        let on_account = record("labeler", "did:plc:alice");
-        let on_profile = record("labeler", "at://did:plc:alice/app.bsky.actor.profile/self");
-        let on_post = record("labeler", "at://did:plc:alice/app.bsky.feed.post/3k");
-        let from_another_issuer = record("other", "did:plc:bob");
+        let on_account = record("labeler", "did:plc:aliceaaaaaaaaaaaaaaaaaaa");
+        let on_profile = record(
+            "labeler",
+            "at://did:plc:aliceaaaaaaaaaaaaaaaaaaa/app.bsky.actor.profile/self",
+        );
+        let on_post = record(
+            "labeler",
+            "at://did:plc:aliceaaaaaaaaaaaaaaaaaaa/app.bsky.feed.post/3k",
+        );
+        let from_another_issuer = record("other", "did:plc:bobaaaaaaaaaaaaaaaaaaaaa");
         let records = vec![
             on_account.clone(),
             on_post,

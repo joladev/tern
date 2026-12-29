@@ -214,7 +214,7 @@ mod tests {
         format!(
             r#"{{"$type":"message","payload":{{
             "$type":"network.bsky.jetstream.subscribeEvents#identity",
-            "did":"did:plc:alice","seq":{seq},"time":"t"}}}}"#
+            "did":"did:plc:aliceaaaaaaaaaaaaaaaaaaa","seq":{seq},"time":"t"}}}}"#
         )
     }
 

@@ -123,7 +123,7 @@ mod tests {
 
     #[test]
     fn an_account_the_appview_leaves_out_gets_empty_enrichment() {
-        let did = |name: &str| Did::try_from(format!("did:plc:{name}")).unwrap();
+        let did = |name: &str| Did::try_from(format!("did:plc:{name:a<24}")).unwrap();
         let known = ProfileView {
             did: did("known"),
             handle: None,

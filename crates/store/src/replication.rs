@@ -47,7 +47,7 @@ mod tests {
     }
 
     fn did(name: &str) -> Did {
-        Did::try_from(format!("did:plc:{name}")).unwrap()
+        Did::try_from(format!("did:plc:{name:a<24}")).unwrap()
     }
 
     fn facts_change(did: Did, facts: Facts, fetched_at: i64) -> Change {

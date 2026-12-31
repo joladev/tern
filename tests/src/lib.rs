@@ -239,7 +239,7 @@ impl Harness {
                 "did": did,
                 "handle": handle,
                 "display_name": name,
-                "avatar_cid": "bafkreimock",
+                "avatar_cid": "bafkreibl3adms7yoacxruh6dgkh2oy5je2lshsg3r6we7e5pohnrq3losa",
                 "created_at": "2024-01-01T00:00:00Z",
             }),
         );

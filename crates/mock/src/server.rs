@@ -21,7 +21,7 @@ const EVENT_TYPE_PREFIX: &str = "network.bsky.jetstream.subscribeEvents";
 const SUBPROTOCOL: &str = "xrpc.v1.json";
 const LIVE_EVENT_BUFFER: usize = 1024;
 const AVATAR_BASE_URL: &str = "https://cdn.bsky.app/img/avatar/plain";
-const LABELER: &str = "did:plc:mocklabeler";
+const LABELER: &str = "did:plc:labeleraaaaaaaaaaaaaaaaa";
 
 type Frame = (u64, String);
 
@@ -286,7 +286,7 @@ async fn resolve_mini_doc(
             "did": account.did,
             "handle": account.handle,
             "pds": "http://mock",
-            "signing_key": "mock",
+            "signing_key": "zQ3shpq1g134o7HGDb86CtQFxnHqzx5pZWknrVX2Waum3fF6j",
         }))
         .into_response(),
         None => {
@@ -312,7 +312,7 @@ async fn get_record(
     match world.accounts.get(&params.repo) {
         Some(account) => Json(json!({
             "uri": format!("at://{}/app.bsky.actor.profile/self", account.did),
-            "cid": "bafyreimock",
+            "cid": "bafkreibl3adms7yoacxruh6dgkh2oy5je2lshsg3r6we7e5pohnrq3losa",
             "value": profile_record(account),
         }))
         .into_response(),

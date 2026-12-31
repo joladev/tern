@@ -4,17 +4,23 @@ use reqwest::StatusCode;
 #[test]
 fn accounts_from_the_stream_become_searchable_quickly() {
     let harness = Harness::connect();
-    harness.create_account("did:plc:fresh", "freshness.test", "Fresh Account");
+    harness.create_account(
+        "did:plc:freshaaaaaaaaaaaaaaaaaaa",
+        "freshness.test",
+        "Fresh Account",
+    );
 
     let elapsed = harness.wait_for_top_result("freshn", "freshness.test");
 
     assert!(elapsed < CHANGE_TIMEOUT);
     let actor = harness.search("freshness.test").remove(0);
-    assert_eq!(actor.did, "did:plc:fresh");
+    assert_eq!(actor.did, "did:plc:freshaaaaaaaaaaaaaaaaaaa");
     assert_eq!(actor.display_name.as_deref(), Some("Fresh Account"));
     assert_eq!(
         actor.avatar.as_deref(),
-        Some("https://cdn.bsky.app/img/avatar/plain/did:plc:fresh/bafkreimock"),
+        Some(
+            "https://cdn.bsky.app/img/avatar/plain/did:plc:freshaaaaaaaaaaaaaaaaaaa/bafkreibl3adms7yoacxruh6dgkh2oy5je2lshsg3r6we7e5pohnrq3losa"
+        ),
     );
 }
 
@@ -22,17 +28,23 @@ fn accounts_from_the_stream_become_searchable_quickly() {
 fn accounts_from_the_stream_become_searchable_quickly_on_replica() {
     let harness = Harness::connect();
     let replica_harness = Harness::connect_replica();
-    harness.create_account("did:plc:fresh", "freshness.test", "Fresh Account");
+    harness.create_account(
+        "did:plc:freshaaaaaaaaaaaaaaaaaaa",
+        "freshness.test",
+        "Fresh Account",
+    );
 
     let elapsed = replica_harness.wait_for_top_result("freshn", "freshness.test");
 
     assert!(elapsed < CHANGE_TIMEOUT);
     let actor = replica_harness.search("freshness.test").remove(0);
-    assert_eq!(actor.did, "did:plc:fresh");
+    assert_eq!(actor.did, "did:plc:freshaaaaaaaaaaaaaaaaaaa");
     assert_eq!(actor.display_name.as_deref(), Some("Fresh Account"));
     assert_eq!(
         actor.avatar.as_deref(),
-        Some("https://cdn.bsky.app/img/avatar/plain/did:plc:fresh/bafkreimock"),
+        Some(
+            "https://cdn.bsky.app/img/avatar/plain/did:plc:freshaaaaaaaaaaaaaaaaaaa/bafkreibl3adms7yoacxruh6dgkh2oy5je2lshsg3r6we7e5pohnrq3losa"
+        ),
     );
 }
 
@@ -49,7 +61,11 @@ fn fixture_accounts_are_searchable() {
 #[test]
 fn display_names_are_searchable() {
     let harness = Harness::connect();
-    harness.create_account("did:plc:named", "xq9.test", "Wilhelmina Quark");
+    harness.create_account(
+        "did:plc:namedaaaaaaaaaaaaaaaaaaa",
+        "xq9.test",
+        "Wilhelmina Quark",
+    );
 
     harness.wait_for_top_result("wilhelmina qua", "xq9.test");
 }
@@ -57,10 +73,14 @@ fn display_names_are_searchable() {
 #[test]
 fn a_handle_change_replaces_the_old_handle() {
     let harness = Harness::connect();
-    harness.create_account("did:plc:renamed", "oldname.test", "Renamed");
+    harness.create_account(
+        "did:plc:renamedaaaaaaaaaaaaaaaaa",
+        "oldname.test",
+        "Renamed",
+    );
     harness.wait_for_top_result("oldname", "oldname.test");
 
-    harness.change_handle("did:plc:renamed", "newname.test");
+    harness.change_handle("did:plc:renamedaaaaaaaaaaaaaaaaa", "newname.test");
 
     harness.wait_for_top_result("newname", "newname.test");
     harness.wait_until_gone("oldname");
@@ -69,23 +89,23 @@ fn a_handle_change_replaces_the_old_handle() {
 #[test]
 fn deactivated_accounts_disappear_and_can_return() {
     let harness = Harness::connect();
-    harness.create_account("did:plc:paused", "paused.test", "Paused");
+    harness.create_account("did:plc:pausedaaaaaaaaaaaaaaaaaa", "paused.test", "Paused");
     harness.wait_for_top_result("paused", "paused.test");
 
-    harness.deactivate("did:plc:paused");
+    harness.deactivate("did:plc:pausedaaaaaaaaaaaaaaaaaa");
     harness.wait_until_gone("paused");
 
-    harness.reactivate("did:plc:paused");
+    harness.reactivate("did:plc:pausedaaaaaaaaaaaaaaaaaa");
     harness.wait_for_top_result("paused", "paused.test");
 }
 
 #[test]
 fn deleted_accounts_disappear() {
     let harness = Harness::connect();
-    harness.create_account("did:plc:deleted", "goner.test", "Goner");
+    harness.create_account("did:plc:deletedaaaaaaaaaaaaaaaaa", "goner.test", "Goner");
     harness.wait_for_top_result("goner", "goner.test");
 
-    harness.delete("did:plc:deleted");
+    harness.delete("did:plc:deletedaaaaaaaaaaaaaaaaa");
 
     harness.wait_until_gone("goner");
 }
@@ -93,15 +113,19 @@ fn deleted_accounts_disappear() {
 #[test]
 fn a_label_from_the_labeler_shows_until_it_is_withdrawn() {
     let harness = Harness::connect();
-    harness.create_account("did:plc:labelled", "labelled.test", "Labelled");
+    harness.create_account(
+        "did:plc:labelledaaaaaaaaaaaaaaaa",
+        "labelled.test",
+        "Labelled",
+    );
     harness.wait_for_top_result("labelled", "labelled.test");
 
-    harness.label("did:plc:labelled", "spam");
+    harness.label("did:plc:labelledaaaaaaaaaaaaaaaa", "spam");
     harness.wait_for_labels("labelled", &["spam"]);
     let actor = harness.search("labelled").remove(0);
-    assert_eq!(actor.labels[0].src, "did:plc:mocklabeler");
+    assert_eq!(actor.labels[0].src, "did:plc:labeleraaaaaaaaaaaaaaaaa");
 
-    harness.withdraw_label("did:plc:labelled", "spam");
+    harness.withdraw_label("did:plc:labelledaaaaaaaaaaaaaaaa", "spam");
     harness.wait_for_labels("labelled", &[]);
 }
 
@@ -109,8 +133,12 @@ fn a_label_from_the_labeler_shows_until_it_is_withdrawn() {
 fn a_label_issued_before_its_account_exists_shows_once_the_account_appears() {
     let harness = Harness::connect();
 
-    harness.label("did:plc:labelledearly", "spam");
-    harness.create_account("did:plc:labelledearly", "labelledearly.test", "Early");
+    harness.label("did:plc:labelledearlyaaaaaaaaaaa", "spam");
+    harness.create_account(
+        "did:plc:labelledearlyaaaaaaaaaaa",
+        "labelledearly.test",
+        "Early",
+    );
 
     harness.wait_for_labels("labelledearly", &["spam"]);
 }
@@ -118,13 +146,17 @@ fn a_label_issued_before_its_account_exists_shows_once_the_account_appears() {
 #[test]
 fn more_followers_rank_higher() {
     let harness = Harness::connect();
-    harness.create_account("did:plc:rank1", "rankfirst.test", "Rank");
-    harness.create_account("did:plc:rank2", "ranksecond.test", "Rank");
-    harness.set_followers("did:plc:rank1", 100);
-    harness.set_followers("did:plc:rank2", 1);
+    harness.create_account("did:plc:rankoneaaaaaaaaaaaaaaaaa", "rankfirst.test", "Rank");
+    harness.create_account(
+        "did:plc:ranktwoaaaaaaaaaaaaaaaaa",
+        "ranksecond.test",
+        "Rank",
+    );
+    harness.set_followers("did:plc:rankoneaaaaaaaaaaaaaaaaa", 100);
+    harness.set_followers("did:plc:ranktwoaaaaaaaaaaaaaaaaa", 1);
     harness.wait_for_top_result("rank", "rankfirst.test");
 
-    harness.set_followers("did:plc:rank2", 100_000);
+    harness.set_followers("did:plc:ranktwoaaaaaaaaaaaaaaaaa", 100_000);
 
     harness.wait_for_top_result("rank", "ranksecond.test");
 }
@@ -132,9 +164,13 @@ fn more_followers_rank_higher() {
 #[test]
 fn an_exact_handle_beats_a_more_popular_prefix_match() {
     let harness = Harness::connect();
-    harness.create_account("did:plc:exact", "exact.test", "Exact");
-    harness.create_account("did:plc:loud", "exact.test.loud", "Loud");
-    harness.set_followers("did:plc:loud", 100_000);
+    harness.create_account("did:plc:exactaaaaaaaaaaaaaaaaaaa", "exact.test", "Exact");
+    harness.create_account(
+        "did:plc:loudaaaaaaaaaaaaaaaaaaaa",
+        "exact.test.loud",
+        "Loud",
+    );
+    harness.set_followers("did:plc:loudaaaaaaaaaaaaaaaaaaaa", 100_000);
     harness.wait_for_top_result("exact.test.l", "exact.test.loud");
 
     harness.wait_for_top_result("exact.test", "exact.test");
@@ -143,7 +179,11 @@ fn an_exact_handle_beats_a_more_popular_prefix_match() {
 #[test]
 fn state_survives_a_restart_and_the_stream_resumes_from_the_cursor() {
     let harness = Harness::connect();
-    harness.create_account("did:plc:durable", "durable.test", "Durable");
+    harness.create_account(
+        "did:plc:durableaaaaaaaaaaaaaaaaa",
+        "durable.test",
+        "Durable",
+    );
     harness.wait_for_top_result("durable", "durable.test");
 
     harness.restart_service();
@@ -156,11 +196,15 @@ fn state_survives_a_restart_and_the_stream_resumes_from_the_cursor() {
 #[test]
 fn a_failed_lookup_keeps_a_known_handle() {
     let harness = Harness::connect();
-    harness.create_account("did:plc:steady", "steadfast.test", "Steady");
+    harness.create_account(
+        "did:plc:steadyaaaaaaaaaaaaaaaaaa",
+        "steadfast.test",
+        "Steady",
+    );
     harness.wait_for_top_result("steadfast", "steadfast.test");
 
-    harness.fail_lookup("did:plc:steady");
-    harness.create_account("did:plc:later", "laterone.test", "Later");
+    harness.fail_lookup("did:plc:steadyaaaaaaaaaaaaaaaaaa");
+    harness.create_account("did:plc:lateraaaaaaaaaaaaaaaaaaa", "laterone.test", "Later");
     harness.wait_for_top_result("laterone", "laterone.test");
 
     harness.wait_for_top_result("steadfast", "steadfast.test");
@@ -199,7 +243,11 @@ fn resolve_mini_doc() {
 #[test]
 fn metrics_are_exposed() {
     let harness = Harness::connect();
-    harness.create_account("did:plc:counted", "counted.test", "Counted");
+    harness.create_account(
+        "did:plc:countedaaaaaaaaaaaaaaaaa",
+        "counted.test",
+        "Counted",
+    );
     harness.wait_for_top_result("counted", "counted.test");
     harness.search("counted");
 
@@ -225,7 +273,12 @@ fn backfill_finds_accounts_that_sent_no_events() {
     harness.wait_for_top_result("dormantlurker", "dormantlurker.test");
     let actor = harness.search("quietarchivist.test").remove(0);
     assert_eq!(actor.display_name.as_deref(), Some("Quiet Archivist"));
-    assert!(actor.avatar.unwrap().ends_with("/bafkreibackfill"));
+    assert!(
+        actor
+            .avatar
+            .unwrap()
+            .ends_with("/bafkreibl3adms7yoacxruh6dgkh2oy5je2lshsg3r6we7e5pohnrq3losa")
+    );
 }
 
 #[test]
@@ -245,7 +298,11 @@ fn metrics_are_not_on_the_public_port() {
 #[test]
 fn stats_count_indexed_accounts() {
     let harness = Harness::connect();
-    harness.create_account("did:plc:statscounted", "statscounted.test", "Counted");
+    harness.create_account(
+        "did:plc:statscountedaaaaaaaaaaaa",
+        "statscounted.test",
+        "Counted",
+    );
     harness.wait_for_top_result("statscounted.test", "statscounted.test");
 
     let accounts = harness.stats()["index"]["accounts"].as_u64().unwrap();

@@ -19,6 +19,7 @@ use types::{
     Account, Datetime, Did, Handle, Label, PdsUrl, SigningKey, Verification, VerificationState,
 };
 
+use crate::syslog::Syslog;
 use crate::telemetry::Exporter;
 
 const AVATAR_BASE_URL: &str = "https://cdn.bsky.app/img/avatar/plain";
@@ -32,6 +33,7 @@ const CHANGE_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(5);
 pub struct HttpState {
     pub reader: Reader,
     pub store: Arc<Store>,
+    pub syslog: Option<Arc<Syslog>>,
 }
 
 #[derive(Clone)]
@@ -44,6 +46,12 @@ pub struct MetricsState {
 impl FromRef<HttpState> for search::Reader {
     fn from_ref(state: &HttpState) -> Self {
         state.reader.clone()
+    }
+}
+
+impl FromRef<HttpState> for Option<Arc<Syslog>> {
+    fn from_ref(state: &HttpState) -> Self {
+        state.syslog.clone()
     }
 }
 
@@ -77,6 +85,10 @@ pub fn router(state: HttpState) -> Router {
         .route("/xrpc/town.cove.actor.getStats", get(stats))
         .route("/xrpc/_health", get(health))
         .layer(cors())
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            Syslog::log_request,
+        ))
         .with_state(state)
 }
 
@@ -550,7 +562,11 @@ mod tests {
         let (reader, index) = search::open_in_memory().unwrap();
         Fixture {
             _dir: dir,
-            state: HttpState { reader, store },
+            state: HttpState {
+                reader,
+                store,
+                syslog: None,
+            },
             index,
         }
     }
@@ -753,5 +769,36 @@ mod tests {
 
         let result = stream_frames(fixture.state.clone(), 1, sink).await;
         assert!(result.unwrap_err().is::<tokio::time::error::Elapsed>());
+    }
+
+    #[tokio::test]
+    async fn request_sends_syslog_line() {
+        let receiver = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let destination = receiver.local_addr().unwrap().to_string();
+        let syslog = Syslog::connect(&destination, Some("9".to_owned()), None)
+            .await
+            .unwrap();
+        let mut fixture = fixture();
+        fixture.state.syslog = Some(Arc::new(syslog));
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = router(fixture.state.clone());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+
+        reqwest::Client::new()
+            .get(format!("http://{address}/xrpc/_health?probe=1"))
+            .header("user-agent", "tern-test")
+            .send()
+            .await
+            .unwrap();
+
+        let mut buffer = vec![0; 2048];
+        let length = receiver.recv(&mut buffer).await.unwrap();
+        let line = std::str::from_utf8(&buffer[..length]).unwrap();
+
+        let expected_end = format!("|https://{address}/xrpc/_health?probe=1|-|tern-test|-|-");
+        assert!(line.contains(" -|200|"));
+        assert!(line.ends_with(&expected_end));
     }
 }

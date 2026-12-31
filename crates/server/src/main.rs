@@ -5,6 +5,7 @@ mod refresh;
 mod replica;
 mod score;
 mod sources;
+mod syslog;
 mod telemetry;
 mod triggers;
 
@@ -144,6 +145,12 @@ struct ServeArgs {
     plc_url: String,
     #[arg(long, env = "TERN_PRIMARY_URL", default_value = None)]
     primary_url: Option<String>,
+    #[arg(long, env = "TERN_SYSLOG_DESTINATION", default_value = None)]
+    syslog_destination: Option<String>,
+    #[arg(long, env = "TERN_SYSLOG_SOURCE_ID", default_value = None)]
+    syslog_source_id: Option<String>,
+    #[arg(long, env = "TERN_SYSLOG_TOKEN", default_value = None)]
+    syslog_token: Option<String>,
 }
 
 #[tokio::main]
@@ -193,9 +200,23 @@ async fn serve(data_dir: &Path, args: ServeArgs) -> anyhow::Result<()> {
     let metrics_server = axum::serve(metrics_listener, http::metrics_router(metrics_state))
         .with_graceful_shutdown(cancel.clone().cancelled_owned());
     let shutdown = cancel.clone().cancelled_owned();
+
+    let syslog = if let Some(syslog_destination) = args.syslog_destination.clone() {
+        let sender = crate::syslog::Syslog::connect(
+            &syslog_destination,
+            args.syslog_source_id.clone(),
+            args.syslog_token.clone(),
+        )
+        .await?;
+        Some(Arc::new(sender))
+    } else {
+        None
+    };
+
     let state = HttpState {
         reader,
         store: Arc::clone(&store),
+        syslog,
     };
     let server = axum::serve(listener, http::router(state)).with_graceful_shutdown(shutdown);
 

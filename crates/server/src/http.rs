@@ -789,6 +789,7 @@ mod tests {
         reqwest::Client::new()
             .get(format!("http://{address}/xrpc/_health?probe=1"))
             .header("user-agent", "tern-test")
+            .header("x-forwarded-for", "203.0.113.7, 10.0.0.1")
             .send()
             .await
             .unwrap();
@@ -799,6 +800,8 @@ mod tests {
 
         let expected_end = format!("|https://{address}/xrpc/_health?probe=1|-|tern-test|-|-");
         assert!(line.contains(" -|200|"));
+        assert!(line.contains("|203.0.113.7|"));
+        assert!(!line.contains("10.0.0.1"));
         assert!(line.ends_with(&expected_end));
     }
 }

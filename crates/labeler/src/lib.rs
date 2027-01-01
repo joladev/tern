@@ -178,7 +178,6 @@ impl Connection {
                 }
                 Err(err) => {
                     tracing::warn!(labeler = %self.labeler, error = %error_chain(&err), "dropping the labeler connection");
-                    return None;
                 }
             }
         }

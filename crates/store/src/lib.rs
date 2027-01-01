@@ -33,8 +33,12 @@ pub enum Error {
     Database(#[from] fjall::Error),
     #[error("failed to encode or decode a stored value")]
     Codec(#[from] postcard::Error),
-    #[error("failed to convert version")]
-    Version(#[from] types::ParseError),
+    #[error("failed to decode a stored `{kind}`")]
+    Decode {
+        kind: &'static str,
+        #[source]
+        source: codec::DecodeError,
+    },
     #[error("found a malformed DID in the store")]
     BadDid(#[source] types::ParseError),
     #[error("found a malformed key in the queue")]
@@ -43,8 +47,6 @@ pub enum Error {
     BadLogKey,
     #[error("the store has format {0}, which this build does not support")]
     UnsupportedFormat(u32),
-    #[error("found a stored `{kind}` with version {version}, which this build does not support")]
-    UnsupportedVersion { kind: &'static str, version: u8 },
     #[error("failed to write a snapshot file")]
     Snapshot(#[source] std::io::Error),
 }

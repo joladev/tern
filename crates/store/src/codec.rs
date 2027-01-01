@@ -13,18 +13,50 @@ use crate::snapshots::Snapshotted;
 
 use types::{AccountV2, JobV1, JobV2};
 
+#[derive(Debug, thiserror::Error)]
+pub enum DecodeError {
+    #[error("the row is empty")]
+    Empty,
+    #[error("unsupported version {version}")]
+    UnsupportedVersion { version: u8 },
+    #[error("data malformed, converting from {version}")]
+    MalformedOldVersion {
+        version: u8,
+        #[source]
+        source: postcard::Error,
+    },
+    #[error("data malformed")]
+    MalformedCurrentVersion(#[source] postcard::Error),
+    #[error("a value is invalid, converting from {version}")]
+    InvalidValue {
+        version: u8,
+        #[source]
+        source: types::ParseError,
+    },
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum UpgradeError {
+    #[error("row malformed")]
+    Malformed(#[from] postcard::Error),
+    #[error("a value is invalid")]
+    InvalidValue(#[from] types::ParseError),
+    #[error("no upgrade from this version")]
+    Unsupported,
+}
+
 pub trait Upgrade: Snapshotted + Serialize + DeserializeOwned {
     const VERSION: u8 = 1;
 
-    fn from_version(version: u8, _row: &[u8]) -> Result<Vec<u8>, Error> {
-        Err(unsupported::<Self>(version))
+    fn from_version(_version: u8, _row: &[u8]) -> Result<Vec<u8>, UpgradeError> {
+        Err(UpgradeError::Unsupported)
     }
 }
 
 impl Upgrade for Vec<LabelRecord> {
     const VERSION: u8 = 2;
 
-    fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, Error> {
+    fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, UpgradeError> {
         match version {
             1 => {
                 let old: Vec<LabelRecordV1> = postcard::from_bytes(row)?;
@@ -34,14 +66,14 @@ impl Upgrade for Vec<LabelRecord> {
                         .collect::<Result<Vec<_>, _>>()?,
                 )?)
             }
-            _ => Err(unsupported::<Self>(version)),
+            _ => Err(UpgradeError::Unsupported),
         }
     }
 }
 impl Upgrade for Account {
     const VERSION: u8 = 4;
 
-    fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, Error> {
+    fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, UpgradeError> {
         match version {
             3 => {
                 let old: AccountV3 = postcard::from_bytes(row)?;
@@ -52,7 +84,7 @@ impl Upgrade for Account {
                 Ok(postcard::to_stdvec(&AccountV3::try_from(old)?)?)
             }
             1 => Ok(add_fields(row, 2)),
-            _ => Err(unsupported::<Self>(version)),
+            _ => Err(UpgradeError::Unsupported),
         }
     }
 }
@@ -60,7 +92,7 @@ impl Upgrade for EnrichmentRow {}
 impl Upgrade for Job {
     const VERSION: u8 = 3;
 
-    fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, Error> {
+    fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, UpgradeError> {
         match version {
             2 => {
                 let old: JobV2 = postcard::from_bytes(row)?;
@@ -70,20 +102,20 @@ impl Upgrade for Job {
                 let old: JobV1 = postcard::from_bytes(row)?;
                 Ok(postcard::to_stdvec(&JobV2::try_from(old)?)?)
             }
-            _ => Err(unsupported::<Self>(version)),
+            _ => Err(UpgradeError::Unsupported),
         }
     }
 }
 impl Upgrade for LabelJob {
     const VERSION: u8 = 2;
 
-    fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, Error> {
+    fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, UpgradeError> {
         match version {
             1 => {
                 let old: LabelJobV1 = postcard::from_bytes(row)?;
                 Ok(postcard::to_stdvec(&LabelJobV2::try_from(old)?)?)
             }
-            _ => Err(unsupported::<Self>(version)),
+            _ => Err(UpgradeError::Unsupported),
         }
     }
 }
@@ -91,13 +123,13 @@ impl Upgrade for BackfillProgress {}
 impl Upgrade for Option<Did> {
     const VERSION: u8 = 2;
 
-    fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, Error> {
+    fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, UpgradeError> {
         match version {
             1 => {
                 let old: Option<DidV1> = postcard::from_bytes(row)?;
                 Ok(postcard::to_stdvec(&old.map(DidV2::try_from).transpose()?)?)
             }
-            _ => Err(unsupported::<Self>(version)),
+            _ => Err(UpgradeError::Unsupported),
         }
     }
 }
@@ -105,13 +137,13 @@ impl Upgrade for u64 {}
 impl Upgrade for Change {
     const VERSION: u8 = 2;
 
-    fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, Error> {
+    fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, UpgradeError> {
         match version {
             1 => {
                 let old: ChangeV1 = postcard::from_bytes(row)?;
                 Ok(postcard::to_stdvec(&ChangeV2::try_from(old)?)?)
             }
-            _ => Err(unsupported::<Self>(version)),
+            _ => Err(UpgradeError::Unsupported),
         }
     }
 }
@@ -121,28 +153,40 @@ pub fn encode<T: Upgrade>(value: &T) -> Result<Vec<u8>, Error> {
 }
 
 pub fn decode<T: Upgrade>(bytes: &[u8]) -> Result<T, Error> {
-    let (&stored, row) = bytes
-        .split_first()
-        .ok_or(postcard::Error::DeserializeUnexpectedEnd)?;
+    let Some((&stored, row)) = bytes.split_first() else {
+        return Err(Error::Decode {
+            kind: type_name::<T>(),
+            source: DecodeError::Empty,
+        });
+    };
     if stored > T::VERSION {
-        return Err(unsupported::<T>(stored));
+        return Err(Error::Decode {
+            kind: type_name::<T>(),
+            source: DecodeError::UnsupportedVersion { version: stored },
+        });
     }
     let mut row = Cow::Borrowed(row);
     for version in stored..T::VERSION {
-        row = Cow::Owned(T::from_version(version, &row)?);
+        let upgraded = T::from_version(version, &row).map_err(|err| Error::Decode {
+            kind: type_name::<T>(),
+            source: match err {
+                UpgradeError::Malformed(source) => {
+                    DecodeError::MalformedOldVersion { version, source }
+                }
+                UpgradeError::InvalidValue(source) => DecodeError::InvalidValue { version, source },
+                UpgradeError::Unsupported => DecodeError::UnsupportedVersion { version },
+            },
+        })?;
+        row = Cow::Owned(upgraded);
     }
-    Ok(postcard::from_bytes(&row)?)
+    postcard::from_bytes(&row).map_err(|source| Error::Decode {
+        kind: type_name::<T>(),
+        source: DecodeError::MalformedCurrentVersion(source),
+    })
 }
 
 fn add_fields(row: &[u8], count: usize) -> Vec<u8> {
     [row, &vec![0; count]].concat()
-}
-
-fn unsupported<T>(version: u8) -> Error {
-    Error::UnsupportedVersion {
-        kind: type_name::<T>(),
-        version,
-    }
 }
 
 #[cfg(test)]
@@ -191,10 +235,10 @@ mod tests {
     impl Upgrade for After {
         const VERSION: u8 = 2;
 
-        fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, Error> {
+        fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, UpgradeError> {
             match version {
                 1 => Ok(add_fields(row, 2)),
-                _ => Err(unsupported::<Self>(version)),
+                _ => Err(UpgradeError::Unsupported),
             }
         }
     }
@@ -224,7 +268,10 @@ mod tests {
         let refused = decode::<Before>(&row).unwrap_err();
         assert!(matches!(
             refused,
-            Error::UnsupportedVersion { version: 2, .. }
+            Error::Decode {
+                source: DecodeError::UnsupportedVersion { version: 2 },
+                ..
+            }
         ));
     }
 

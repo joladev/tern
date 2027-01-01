@@ -29,21 +29,21 @@ fn accounts_from_the_stream_become_searchable_quickly_on_replica() {
     let harness = Harness::connect();
     let replica_harness = Harness::connect_replica();
     harness.create_account(
-        "did:plc:freshaaaaaaaaaaaaaaaaaaa",
-        "freshness.test",
+        "did:plc:replicaaaaaaaaaaaaaaaaaa",
+        "replication.test",
         "Fresh Account",
     );
 
-    let elapsed = replica_harness.wait_for_top_result("freshn", "freshness.test");
+    let elapsed = replica_harness.wait_for_top_result("replic", "replication.test");
 
     assert!(elapsed < CHANGE_TIMEOUT);
-    let actor = replica_harness.search("freshness.test").remove(0);
-    assert_eq!(actor.did, "did:plc:freshaaaaaaaaaaaaaaaaaaa");
+    let actor = replica_harness.search("replication.test").remove(0);
+    assert_eq!(actor.did, "did:plc:replicaaaaaaaaaaaaaaaaaa");
     assert_eq!(actor.display_name.as_deref(), Some("Fresh Account"));
     assert_eq!(
         actor.avatar.as_deref(),
         Some(
-            "https://cdn.bsky.app/img/avatar/plain/did:plc:freshaaaaaaaaaaaaaaaaaaa/bafkreibl3adms7yoacxruh6dgkh2oy5je2lshsg3r6we7e5pohnrq3losa"
+            "https://cdn.bsky.app/img/avatar/plain/did:plc:replicaaaaaaaaaaaaaaaaaa/bafkreibl3adms7yoacxruh6dgkh2oy5je2lshsg3r6we7e5pohnrq3losa"
         ),
     );
 }

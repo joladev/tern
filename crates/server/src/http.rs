@@ -15,6 +15,7 @@ use search::{Actor, Reader};
 use serde::{Deserialize, Serialize, Serializer};
 use store::Store;
 use tower_http::cors::{AllowHeaders, Any, CorsLayer};
+use tower_http::timeout::TimeoutLayer;
 use types::{
     Account, Datetime, Did, Handle, Label, PdsUrl, SigningKey, Verification, VerificationState,
 };
@@ -28,6 +29,7 @@ const PREFLIGHT_MAX_AGE: Duration = Duration::from_secs(86_400);
 const MAX_LIMIT: usize = 100;
 const CHANGE_STREAM_LIMIT: usize = 1000;
 const CHANGE_STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(5);
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Clone)]
 pub struct HttpState {
@@ -84,6 +86,10 @@ pub fn router(state: HttpState) -> Router {
         )
         .route("/xrpc/town.cove.actor.getStats", get(stats))
         .route("/xrpc/_health", get(health))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            REQUEST_TIMEOUT,
+        ))
         .layer(cors())
         .layer(axum::middleware::from_fn_with_state(
             state.clone(),

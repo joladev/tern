@@ -226,10 +226,10 @@ async fn serve(data_dir: &Path, args: ServeArgs) -> anyhow::Result<()> {
     let mut tasks = JoinSet::new();
 
     spawn_until_drained(&mut tasks, &cancel, applier.run(inbox));
-    spawn_until_cancelled(&mut tasks, &cancel, async move {
+    spawn_until_drained(&mut tasks, &cancel, async move {
         server.await.context("the HTTP server failed")
     });
-    spawn_until_cancelled(&mut tasks, &cancel, async move {
+    spawn_until_drained(&mut tasks, &cancel, async move {
         metrics_server.await.context("the metrics server failed")
     });
 

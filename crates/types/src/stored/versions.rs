@@ -41,11 +41,12 @@ impl fmt::Display for DidV1 {
     }
 }
 
-const PLC_BYTES: usize = 15;
+const DID_PLC_BYTE_LENGTH: usize = 15;
+const DID_PLC_CHARACTER_LENGTH: usize = 24;
 
 #[derive(Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum DidV2 {
-    Plc([u8; PLC_BYTES]),
+    Plc([u8; DID_PLC_BYTE_LENGTH]),
     Other(String),
 }
 
@@ -65,6 +66,7 @@ impl TryFrom<String> for DidV2 {
             if let Some(rest) = value.strip_prefix("did:plc:") {
                 if let Some(decoded) =
                     base32::decode(base32::Alphabet::Rfc4648Lower { padding: false }, rest)
+                    && rest.len() == DID_PLC_CHARACTER_LENGTH
                     && let Ok(bytes) = decoded.try_into()
                 {
                     return Ok(DidV2::Plc(bytes));
@@ -1122,5 +1124,13 @@ mod tests {
         let avatar_cid: AvatarCidV1 = raw.parse().unwrap();
 
         assert_eq!(avatar_cid.to_string(), raw);
+    }
+
+    #[test]
+    fn incorrect_length_plc_dids_are_rejected() {
+        let too_long: ParseError = "did:plc:ewvi7nxzyoun6zhxrhs64oiza"
+            .parse::<DidV2>()
+            .unwrap_err();
+        assert!(matches!(too_long, ParseError::Did(_)));
     }
 }

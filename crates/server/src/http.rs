@@ -402,7 +402,7 @@ async fn subscribe_changes(
                             if err.is::<axum::Error>() {
                                 tracing::info!("replica disconnected");
                             } else {
-                                tracing::error!("subscribe changes failed: {err}");
+                                tracing::error!("subscribe changes failed: {err:#}");
                             }
                         }
             }

@@ -13,7 +13,7 @@ use crate::snapshots::Snapshotted;
 
 use types::{AccountV2, JobV1, JobV2};
 
-pub trait Stored: Snapshotted + Serialize + DeserializeOwned {
+pub trait Upgrade: Snapshotted + Serialize + DeserializeOwned {
     const VERSION: u8 = 1;
 
     fn from_version(version: u8, _row: &[u8]) -> Result<Vec<u8>, Error> {
@@ -21,7 +21,7 @@ pub trait Stored: Snapshotted + Serialize + DeserializeOwned {
     }
 }
 
-impl Stored for Vec<LabelRecord> {
+impl Upgrade for Vec<LabelRecord> {
     const VERSION: u8 = 2;
 
     fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, Error> {
@@ -38,7 +38,7 @@ impl Stored for Vec<LabelRecord> {
         }
     }
 }
-impl Stored for Account {
+impl Upgrade for Account {
     const VERSION: u8 = 4;
 
     fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, Error> {
@@ -56,8 +56,8 @@ impl Stored for Account {
         }
     }
 }
-impl Stored for EnrichmentRow {}
-impl Stored for Job {
+impl Upgrade for EnrichmentRow {}
+impl Upgrade for Job {
     const VERSION: u8 = 3;
 
     fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, Error> {
@@ -74,7 +74,7 @@ impl Stored for Job {
         }
     }
 }
-impl Stored for LabelJob {
+impl Upgrade for LabelJob {
     const VERSION: u8 = 2;
 
     fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, Error> {
@@ -87,8 +87,8 @@ impl Stored for LabelJob {
         }
     }
 }
-impl Stored for BackfillProgress {}
-impl Stored for Option<Did> {
+impl Upgrade for BackfillProgress {}
+impl Upgrade for Option<Did> {
     const VERSION: u8 = 2;
 
     fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, Error> {
@@ -101,8 +101,8 @@ impl Stored for Option<Did> {
         }
     }
 }
-impl Stored for u64 {}
-impl Stored for Change {
+impl Upgrade for u64 {}
+impl Upgrade for Change {
     const VERSION: u8 = 2;
 
     fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, Error> {
@@ -116,11 +116,11 @@ impl Stored for Change {
     }
 }
 
-pub fn encode<T: Stored>(value: &T) -> Result<Vec<u8>, Error> {
+pub fn encode<T: Upgrade>(value: &T) -> Result<Vec<u8>, Error> {
     Ok(postcard::to_extend(value, vec![T::VERSION])?)
 }
 
-pub fn decode<T: Stored>(bytes: &[u8]) -> Result<T, Error> {
+pub fn decode<T: Upgrade>(bytes: &[u8]) -> Result<T, Error> {
     let (&stored, row) = bytes
         .split_first()
         .ok_or(postcard::Error::DeserializeUnexpectedEnd)?;
@@ -186,9 +186,9 @@ mod tests {
         }
     }
 
-    impl Stored for Before {}
+    impl Upgrade for Before {}
 
-    impl Stored for After {
+    impl Upgrade for After {
         const VERSION: u8 = 2;
 
         fn from_version(version: u8, row: &[u8]) -> Result<Vec<u8>, Error> {

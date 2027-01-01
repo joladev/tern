@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use fjall::Keyspace;
 use types::{BackfillProgress, Did, Job, JobKey, LabelJob};
 
-use crate::codec::{self, Stored};
+use crate::codec::{self, Upgrade};
 use crate::{Error, Store};
 
 const JETSTREAM_POSITION: &str = "position:jetstream";
@@ -79,7 +79,7 @@ impl Store {
         self.add(FEED_LANE, jobs, position)
     }
 
-    fn add<T: Stored>(
+    fn add<T: Upgrade>(
         &self,
         lane: usize,
         jobs: &[T],
@@ -132,7 +132,7 @@ impl Store {
     // the head of each lane at startup and then keep track of it. The downside to this
     // is that if a job is picked up and never finished, we wouldn't find out until the
     // next restart.
-    fn take<T: Stored>(&self, lane: usize, limit: usize) -> Result<Vec<Queued<T>>, Error> {
+    fn take<T: Upgrade>(&self, lane: usize, limit: usize) -> Result<Vec<Queued<T>>, Error> {
         let head = &self.queue_state.heads[lane];
         let from = key(lane, head.load(Ordering::Relaxed));
         let mut jobs = Vec::new();

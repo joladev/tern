@@ -3,7 +3,7 @@ use std::ops::Bound;
 use fjall::{Keyspace, PersistMode};
 use types::{Account, BackfillProgress, Did, EnrichmentRow, Job, LabelJob, LabelRecord};
 
-use crate::codec::{self, Stored};
+use crate::codec::{self, Upgrade};
 use crate::queue::{self, BACKFILL_POSITION, STALE_POSITION};
 use crate::{ENRICHMENT, Error, LABELS, Store};
 
@@ -93,7 +93,7 @@ impl Store {
     }
 }
 
-fn versioned<T: Stored>(row: &[u8]) -> Result<Vec<u8>, Error> {
+fn versioned<T: Upgrade>(row: &[u8]) -> Result<Vec<u8>, Error> {
     let versioned = [&[FIRST_VERSION], row].concat();
     codec::decode::<T>(&versioned)?;
     Ok(versioned)

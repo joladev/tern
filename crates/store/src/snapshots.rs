@@ -9,7 +9,7 @@ use types::{
 };
 
 use crate::Error;
-use crate::codec::{self, Stored};
+use crate::codec::{self, Upgrade};
 
 const DIRECTORY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/snapshots");
 const TIME: &str = "2024-01-01T00:00:00Z";
@@ -57,7 +57,7 @@ struct Snapshot {
 }
 
 impl Snapshot {
-    fn new<T: Stored>() -> Result<Snapshot, Error> {
+    fn new<T: Upgrade>() -> Result<Snapshot, Error> {
         Ok(Snapshot {
             name: T::NAME,
             version: T::VERSION,

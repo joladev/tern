@@ -22,6 +22,7 @@ use crate::{Actor, Error, FORMAT, terms};
 const WRITER_THREADS: usize = 1;
 const WRITER_MEMORY_BYTES: usize = 64_000_000;
 const MAX_DELETED_SHARE: f32 = 0.2;
+const MIN_SEGMENTS_PER_MERGE: usize = 4;
 
 pub struct Writer {
     slots: Option<Slots>,
@@ -255,6 +256,7 @@ impl Side {
 fn merge_policy() -> LogMergePolicy {
     let mut policy = LogMergePolicy::default();
     policy.set_max_docs_before_merge(usize::MAX);
+    policy.set_min_num_segments(MIN_SEGMENTS_PER_MERGE);
     policy.set_del_docs_ratio_before_merge(MAX_DELETED_SHARE);
     policy
 }
